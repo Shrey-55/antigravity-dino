@@ -185,6 +185,7 @@
       this.devBtn = this.root.querySelector('#math-dev-btn');
 
       this.devBtn.addEventListener('click', () => {
+        this.devBtn.blur();
         this.devMode = !this.devMode;
         this.devBtn.textContent = this.devMode ? 'Dev (2ⁿ / hex / bin)' : 'Standard';
         this.devBtn.classList.toggle('active', this.devMode);
@@ -341,7 +342,7 @@
         </div>
       `;
       const gridEl = this.root.querySelector('#fg-grid');
-      this.root.querySelector('#fg-reset').addEventListener('click', () => this.refill());
+      this.root.querySelector('#fg-reset').addEventListener('click', (e) => { e.currentTarget.blur(); this.refill(); });
 
       for (let i = 0; i < this.count; i++) {
         const cell = document.createElement('button');

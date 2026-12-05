@@ -74,12 +74,14 @@
   modeBtns.forEach((btn) => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
+      btn.blur();
       setMode(btn.dataset.mode, true);
     });
   });
 
   soundBtn.addEventListener('click', (e) => {
     e.stopPropagation();
+    soundBtn.blur();
     soundEnabled = !soundEnabled;
     dino.setSoundEnabled(soundEnabled);
     updateSoundIcon();

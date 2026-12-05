@@ -17,7 +17,7 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
   exit 1
 fi
 
-if ! command -v swiftc >/dev/null 2>&1; then
+if ! swiftc --version >/dev/null 2>&1; then
   echo "❌ Apple Swift compiler (swiftc) is required. Install Xcode Command Line Tools first:"
   echo "   xcode-select --install"
   exit 1
