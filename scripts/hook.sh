@@ -63,12 +63,6 @@ elif event == "PreToolUse" and tool_name == "ask_question":
     nxt["conversationId"] = conv_id or prev.get("conversationId", "")
     nxt["waitingReason"] = "Antigravity asked you a question — your run is paused!"
     changed = True
-elif event == "PostToolUse" and tool_name == "ask_question":
-    nxt["status"] = "thinking"
-    nxt["updatedAt"] = now
-    nxt["conversationId"] = conv_id or prev.get("conversationId", "")
-    nxt.pop("waitingReason", None)
-    changed = True
 elif (
     event == "PostToolUse"
     and tool_name in ("write_file", "edit_file")
@@ -79,6 +73,14 @@ elif (
     nxt["updatedAt"] = now
     nxt["conversationId"] = conv_id or prev.get("conversationId", "")
     nxt["waitingReason"] = "Plan ready for your review — your run is paused!"
+    changed = True
+elif event == "PostToolUse":
+    nxt["status"] = "thinking"
+    nxt["updatedAt"] = now
+    if not nxt.get("turnStartedAt"):
+        nxt["turnStartedAt"] = now
+    nxt["conversationId"] = conv_id or prev.get("conversationId", "")
+    nxt.pop("waitingReason", None)
     changed = True
 elif event == "Stop":
     nxt["status"] = "idle"

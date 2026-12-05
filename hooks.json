@@ -21,7 +21,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "ask_question|write_file|edit_file",
+        "matcher": "*",
         "hooks": [
           {
             "type": "command",

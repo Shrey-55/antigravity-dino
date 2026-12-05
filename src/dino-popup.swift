@@ -61,6 +61,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
     var isPanelVisible = false
     var isClosingForDone = false
+    var isBackstage = false
+    var backstageSinceMs: Double = 0
     var pausedForDecision = false
     var dismissedTurnStartedAt: Double = 0
     var previousApp: NSRunningApplication?
@@ -122,6 +124,19 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         if lockFd >= 0 {
             flock(lockFd, LOCK_UN)
             close(lockFd)
+        }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        // When user clicks Antigravity (e.g. to read/click an approval option) or another app,
+        // tuck the popup cleanly behind so it never lingers in the way, and pause their run.
+        if isPanelVisible && !isClosingForDone && !isBackstage {
+            isBackstage = true
+            backstageSinceMs = Date().timeIntervalSince1970 * 1000.0
+            didActivateSelf = false
+            webView.evaluateJavaScript("window.__onBackstage && window.__onBackstage();", completionHandler: nil)
+            panel.level = .normal
+            panel.orderBack(nil)
         }
     }
 
@@ -455,7 +470,12 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
         if isWaiting {
             if isPanelVisible && !isClosingForDone {
-                closePopupForDecision(reason: currentState.waitingReason ?? "Your Dino run is paused — returning you to Antigravity…")
+                if isBackstage {
+                    pausedForDecision = true
+                    hidePopupImmediately(restoreFocus: false, preserveRun: true)
+                } else {
+                    closePopupForDecision(reason: currentState.waitingReason ?? "Your Dino run is paused — returning you to Antigravity…")
+                }
             }
             return
         }
@@ -469,6 +489,13 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             if dismissedTurnStartedAt == turnStart && turnStart > 0 {
                 return
             }
+            // If tucked backstage while user answered an option, pop back once fresh activity arrives
+            if isPanelVisible && isBackstage && !isClosingForDone {
+                if updatedAt > (backstageSinceMs + 250) && isAntigravityFrontmost(NSWorkspace.shared.frontmostApplication) {
+                    bringBackFromBackstage()
+                }
+                return
+            }
             let delayMs = pausedForDecision ? 0.0 : Double(settings.popupDelayMs ?? 1500)
             if (nowMs - turnStart) >= delayMs {
                 if !isPanelVisible && !isClosingForDone {
@@ -480,7 +507,11 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         } else {
             pausedForDecision = false
             if isPanelVisible && !isClosingForDone {
-                closePopupForDone()
+                if isBackstage {
+                    hidePopupImmediately(restoreFocus: false, preserveRun: false)
+                } else {
+                    closePopupForDone()
+                }
             }
         }
     }
@@ -500,7 +531,9 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     func showPopup(isTest: Bool, resumed: Bool = false) {
         guard webViewLoaded else { return }
         isClosingForDone = false
+        isBackstage = false
         isPanelVisible = true
+        panel.level = .floating
         positionPanel()
 
         let front = NSWorkspace.shared.frontmostApplication
@@ -568,9 +601,25 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         }
     }
 
+    func bringBackFromBackstage() {
+        isBackstage = false
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != getpid() {
+            previousApp = front
+        }
+        panel.level = .floating
+        didActivateSelf = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(webView)
+        webView.evaluateJavaScript("window.__onBackstageResume && window.__onBackstageResume();", completionHandler: nil)
+    }
+
     func hidePopupImmediately(restoreFocus: Bool, preserveRun: Bool = false) {
         isClosingForDone = false
+        isBackstage = false
         isPanelVisible = false
+        panel.level = .floating
         panel.orderOut(nil)
         panel.alphaValue = 1.0
         webView.evaluateJavaScript("window.__onPopupHide && window.__onPopupHide(\(preserveRun ? "true" : "false"));", completionHandler: nil)
