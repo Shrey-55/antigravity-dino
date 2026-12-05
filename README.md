@@ -11,7 +11,7 @@ Built for fidgety & ADHD brains: zero npm, zero sunk-cost progression, keyboard-
 ## ✨ 5 Minimalist Modes (`Tab` to Cycle)
 
 - **🦖 Dino Runner** — Calmer, steady-palette Chrome Dino (no jarring color flashes, smooth speed ramp, persistent high score).
-- **🎨 Color Clash (Stroop Reflex)** — Tap the *ink color*, not the word (`1–4` or `R/B/G/A`). Great for attention switching.
+- **🎨 Color Clash (Stroop Reflex)** — Tap the *ink color*, not the word (`1–4` or `R/B/G/Y`). Great for attention switching.
 - **🔢 Quick Math / Dev Sprint** — Snappy mental math or **Dev Mode** (`2^n`, hex `0x1F`, binary `0b10110`) — type the actual number directly (auto-advances when right!).
 - **🫧 Clicky Grid** — Tactile bubble-wrap / mechanical-switch board. Press *any key* or drag to pop — zero rules, zero score, keeps hands busy while your brain stays on your task.
 - **🌬️ Breathe Orb** — Calm 4-4-4-4 box breathing ring. Hold `Space` to breathe along during longer waits.
@@ -45,7 +45,7 @@ Works globally across **all projects and workspaces** with no restart required.
 | :--- | :--- |
 | `Tab` / `Shift+Tab` | Cycle between the 5 modes |
 | `Space` / `↑` / `↓` | Dino jump / duck · Breathe hold |
-| `1–4` / `R,B,G,A` | Answer in Color Clash |
+| `1–4` / `R,B,G,Y` | Answer in Color Clash |
 | `0–9` / `Backspace` / `Enter` | Type answer directly in Quick Math |
 | Any key / Drag | Pop bubbles in Clicky Grid |
 | `P` | Pause / resume Dino manually |

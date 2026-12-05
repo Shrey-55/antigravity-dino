@@ -78,7 +78,7 @@
         { key: '1', name: 'RED', hex: '#ef4444' },
         { key: '2', name: 'BLUE', hex: '#3b82f6' },
         { key: '3', name: 'GREEN', hex: '#22c55e' },
-        { key: '4', name: 'AMBER', hex: '#f59e0b' },
+        { key: '4', name: 'YELLOW', hex: '#eab308' },
       ];
       this.targetIdx = 0;
 
@@ -140,7 +140,7 @@
 
     handleKeyDown(e) {
       if (!this.active || this.frozen) return false;
-      const map = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyR: 0, KeyB: 1, KeyG: 2, KeyA: 3, KeyY: 3 };
+      const map = { Digit1: 0, Digit2: 1, Digit3: 2, Digit4: 3, KeyR: 0, KeyB: 1, KeyG: 2, KeyY: 3 };
       if (e.code in map) {
         e.preventDefault();
         this.answer(map[e.code]);
