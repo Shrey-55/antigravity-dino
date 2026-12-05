@@ -1,0 +1,42 @@
+{
+  "antigravity-dino": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "./scripts/hook.sh",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/hook.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "ask_question|write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "./scripts/hook.sh",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "./scripts/hook.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}

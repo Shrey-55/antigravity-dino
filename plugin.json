@@ -1,0 +1,18 @@
+{
+  "name": "antigravity-dino",
+  "displayName": "Antigravity Dino",
+  "version": "1.0.0",
+  "description": "Play the Chrome Dino game while Antigravity thinks — includes an auto-opening/auto-closing macOS floating popup and a built-in side pane game with shared high scores.",
+  "author": {
+    "name": "Shrey-55",
+    "url": "https://github.com/Shrey-55"
+  },
+  "homepage": "https://github.com/Shrey-55/antigravity-dino",
+  "repository": "https://github.com/Shrey-55/antigravity-dino",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open the Dino game side pane",
+    "Test the floating Dino popup window",
+    "Change my Dino popup delay to 2 seconds"
+  ]
+}

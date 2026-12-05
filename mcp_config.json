@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "dino": {
+      "command": "bash",
+      "args": ["${PLUGIN_ROOT}/scripts/run-mcp.sh"]
+    }
+  }
+}

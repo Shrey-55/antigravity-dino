@@ -1,0 +1,613 @@
+import Cocoa
+import WebKit
+import Darwin
+
+// MARK: - Data Models
+
+struct AgentState: Codable {
+    var status: String?          // "thinking" | "waiting_for_user" | "idle"
+    var updatedAt: Double?       // epoch ms
+    var turnStartedAt: Double?   // epoch ms
+    var conversationId: String?
+    var waitingReason: String?
+    var testUntil: Double?       // epoch ms for live preview
+}
+
+struct DinoSettings: Codable {
+    var popupEnabled: Bool?
+    var popupDelayMs: Int?
+    var popupPosition: String?   // "bottom-right" | "center" | "top-right"
+    var soundEnabled: Bool?
+    var highScore: Int?
+    var totalGames: Int?
+}
+
+// MARK: - Floating Key-Capable Panel
+
+class DinoPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
+}
+
+// MARK: - App Delegate
+
+class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
+    let dataDir: URL
+    let stateURL: URL
+    let settingsURL: URL
+    let htmlURL: URL
+    let lockURL: URL
+
+    var statusItem: NSStatusItem!
+    var panel: DinoPanel!
+    var webView: WKWebView!
+    var webViewLoaded = false
+
+    var pollTimer: Timer?
+    var lastStateMtime: Date?
+    var lastSettingsMtime: Date?
+
+    var currentState = AgentState(status: "idle")
+    var settings = DinoSettings(
+        popupEnabled: true,
+        popupDelayMs: 1500,
+        popupPosition: "bottom-right",
+        soundEnabled: true,
+        highScore: 0,
+        totalGames: 0
+    )
+
+    var isPanelVisible = false
+    var isClosingForDone = false
+    var pausedForDecision = false
+    var dismissedTurnStartedAt: Double = 0
+    var previousApp: NSRunningApplication?
+    var didActivateSelf = false
+    var lockFd: Int32 = -1
+
+    // Menu items we update dynamically
+    var statusMenuItem: NSMenuItem!
+    var highScoreMenuItem: NSMenuItem!
+    var autoPopupMenuItem: NSMenuItem!
+    var soundMenuItem: NSMenuItem!
+    var posItems: [String: NSMenuItem] = [:]
+    var delayItems: [Int: NSMenuItem] = [:]
+
+    init(htmlPath: String, dataDirPath: String) {
+        self.htmlURL = URL(fileURLWithPath: htmlPath)
+        self.dataDir = URL(fileURLWithPath: dataDirPath, isDirectory: true)
+        self.stateURL = self.dataDir.appendingPathComponent("state.json")
+        self.settingsURL = self.dataDir.appendingPathComponent("settings.json")
+        self.lockURL = self.dataDir.appendingPathComponent("popup.lock")
+        super.init()
+    }
+
+    func acquireSingleInstanceLock() -> Bool {
+        try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        lockFd = open(lockURL.path, O_CREAT | O_RDWR, 0o644)
+        if lockFd < 0 { return false }
+        if flock(lockFd, LOCK_EX | LOCK_NB) != 0 {
+            close(lockFd)
+            lockFd = -1
+            return false
+        }
+        ftruncate(lockFd, 0)
+        let pidStr = "\(getpid())\n"
+        _ = pidStr.withCString { write(lockFd, $0, strlen($0)) }
+        return true
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !acquireSingleInstanceLock() {
+            // Another instance is already running
+            NSApp.terminate(nil)
+            return
+        }
+
+        NSApp.setActivationPolicy(.accessory)
+        loadSettings(force: true)
+        loadState(force: true)
+        setupMenuBar()
+        setupPanel()
+
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(pollTimer!, forMode: .common)
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if lockFd >= 0 {
+            flock(lockFd, LOCK_UN)
+            close(lockFd)
+        }
+    }
+
+    // MARK: - Menu Bar
+
+    func setupMenuBar() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let btn = statusItem.button {
+            btn.title = "🦖"
+            btn.toolTip = "Antigravity Dino Popup"
+        }
+
+        let menu = NSMenu()
+
+        statusMenuItem = NSMenuItem(title: "Status: Idle", action: nil, keyEquivalent: "")
+        statusMenuItem.isEnabled = false
+        menu.addItem(statusMenuItem)
+
+        highScoreMenuItem = NSMenuItem(title: "High Score: 0", action: nil, keyEquivalent: "")
+        highScoreMenuItem.isEnabled = false
+        menu.addItem(highScoreMenuItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let testItem = NSMenuItem(title: "Test Floating Popup (10s)", action: #selector(triggerTestPopup), keyEquivalent: "t")
+        testItem.target = self
+        menu.addItem(testItem)
+
+        autoPopupMenuItem = NSMenuItem(title: "Auto-Popup While Thinking", action: #selector(toggleAutoPopup), keyEquivalent: "")
+        autoPopupMenuItem.target = self
+        menu.addItem(autoPopupMenuItem)
+
+        soundMenuItem = NSMenuItem(title: "Sound Effects", action: #selector(toggleSoundMenu), keyEquivalent: "")
+        soundMenuItem.target = self
+        menu.addItem(soundMenuItem)
+
+        // Position submenu
+        let posMenu = NSMenu()
+        for (key, label) in [("bottom-right", "Bottom-Right"), ("center", "Center"), ("top-right", "Top-Right")] {
+            let item = NSMenuItem(title: label, action: #selector(selectPosition(_:)), keyEquivalent: "")
+            item.representedObject = key
+            item.target = self
+            posMenu.addItem(item)
+            posItems[key] = item
+        }
+        let posParent = NSMenuItem(title: "Popup Position", action: nil, keyEquivalent: "")
+        posParent.submenu = posMenu
+        menu.addItem(posParent)
+
+        // Delay submenu
+        let delayMenu = NSMenu()
+        for (ms, label) in [(0, "Instant (0s)"), (1500, "1.5 seconds"), (3000, "3 seconds")] {
+            let item = NSMenuItem(title: label, action: #selector(selectDelay(_:)), keyEquivalent: "")
+            item.representedObject = ms
+            item.target = self
+            delayMenu.addItem(item)
+            delayItems[ms] = item
+        }
+        let delayParent = NSMenuItem(title: "Popup Delay", action: nil, keyEquivalent: "")
+        delayParent.submenu = delayMenu
+        menu.addItem(delayParent)
+
+        menu.addItem(NSMenuItem.separator())
+
+        let quitItem = NSMenuItem(title: "Quit Antigravity Dino", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+        refreshMenuUI()
+    }
+
+    func refreshMenuUI() {
+        if currentState.status == "thinking" {
+            statusMenuItem?.title = "Status: Thinking…"
+        } else if currentState.status == "waiting_for_user" {
+            statusMenuItem?.title = "Status: Waiting for your decision"
+        } else {
+            statusMenuItem?.title = "Status: Idle"
+        }
+        highScoreMenuItem?.title = "High Score: \(settings.highScore ?? 0)"
+        autoPopupMenuItem?.state = (settings.popupEnabled ?? true) ? .on : .off
+        soundMenuItem?.state = (settings.soundEnabled ?? true) ? .on : .off
+
+        let pos = settings.popupPosition ?? "bottom-right"
+        for (k, item) in posItems { item.state = (k == pos) ? .on : .off }
+
+        let delay = settings.popupDelayMs ?? 1500
+        for (ms, item) in delayItems { item.state = (ms == delay) ? .on : .off }
+    }
+
+    @objc func triggerTestPopup() {
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
+        currentState.testUntil = nowMs + 10_000
+        writeState(currentState)
+        showPopup(isTest: true)
+    }
+
+    @objc func toggleAutoPopup() {
+        settings.popupEnabled = !(settings.popupEnabled ?? true)
+        saveSettings()
+        if !(settings.popupEnabled ?? true) && isPanelVisible {
+            hidePopupImmediately(restoreFocus: false)
+        }
+        refreshMenuUI()
+    }
+
+    @objc func toggleSoundMenu() {
+        settings.soundEnabled = !(settings.soundEnabled ?? true)
+        saveSettings()
+        pushSettingsToJS()
+        refreshMenuUI()
+    }
+
+    @objc func selectPosition(_ sender: NSMenuItem) {
+        if let pos = sender.representedObject as? String {
+            settings.popupPosition = pos
+            saveSettings()
+            positionPanel()
+            refreshMenuUI()
+        }
+    }
+
+    @objc func selectDelay(_ sender: NSMenuItem) {
+        if let ms = sender.representedObject as? Int {
+            settings.popupDelayMs = ms
+            saveSettings()
+            refreshMenuUI()
+        }
+    }
+
+    @objc func quitApp() {
+        NSApp.terminate(nil)
+    }
+
+    // MARK: - Panel & WKWebView
+
+    func setupPanel() {
+        let rect = NSRect(x: 0, y: 0, width: 560, height: 222)
+        panel = DinoPanel(
+            contentRect: rect,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .floating
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let container = NSView(frame: rect)
+        container.wantsLayer = true
+        container.layer?.cornerRadius = 14
+        container.layer?.masksToBounds = true
+        container.layer?.borderWidth = 1
+        container.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.35).cgColor
+
+        let config = WKWebViewConfiguration()
+        config.userContentController.add(self, name: "dino")
+
+        webView = WKWebView(frame: rect, configuration: config)
+        webView.autoresizingMask = [.width, .height]
+        webView.navigationDelegate = self
+        webView.setValue(false, forKey: "drawsBackground")
+
+        container.addSubview(webView)
+        panel.contentView = container
+
+        if let html = try? String(contentsOf: htmlURL, encoding: .utf8) {
+            webView.loadHTMLString(html, baseURL: htmlURL.deletingLastPathComponent())
+        }
+        positionPanel()
+    }
+
+    func positionPanel() {
+        let screen = NSScreen.main ?? NSScreen.screens.first
+        guard let visible = screen?.visibleFrame else { return }
+        let size = panel.frame.size
+        let margin: CGFloat = 24
+        let pos = settings.popupPosition ?? "bottom-right"
+
+        var origin: NSPoint
+        switch pos {
+        case "center":
+            origin = NSPoint(
+                x: visible.midX - size.width / 2,
+                y: visible.midY - size.height / 2
+            )
+        case "top-right":
+            origin = NSPoint(
+                x: visible.maxX - size.width - margin,
+                y: visible.maxY - size.height - margin
+            )
+        default: // bottom-right
+            origin = NSPoint(
+                x: visible.maxX - size.width - margin,
+                y: visible.minY + margin
+            )
+        }
+        panel.setFrameOrigin(origin)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webViewLoaded = true
+        pushSettingsToJS()
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard let body = message.body as? [String: Any],
+              let type = body["type"] as? String else { return }
+
+        switch type {
+        case "saveScore":
+            if let hs = body["highScore"] as? Int {
+                loadSettings(force: true)
+                if hs > (settings.highScore ?? 0) {
+                    settings.highScore = hs
+                }
+                settings.totalGames = (settings.totalGames ?? 0) + 1
+                saveSettings()
+                refreshMenuUI()
+            }
+        case "toggleSound":
+            if let enabled = body["enabled"] as? Bool {
+                settings.soundEnabled = enabled
+                saveSettings()
+                refreshMenuUI()
+            }
+        case "dismiss":
+            dismissedTurnStartedAt = currentState.turnStartedAt ?? 0
+            if currentState.testUntil != nil {
+                currentState.testUntil = nil
+                writeState(currentState)
+            }
+            hidePopupImmediately(restoreFocus: true)
+        default:
+            break
+        }
+    }
+
+    // MARK: - Polling & Lifecycle
+
+    func fileMtime(_ url: URL) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+    }
+
+    func loadState(force: Bool = false) {
+        let mtime = fileMtime(stateURL)
+        if !force && mtime == lastStateMtime { return }
+        lastStateMtime = mtime
+        if let data = try? Data(contentsOf: stateURL),
+           let decoded = try? JSONDecoder().decode(AgentState.self, from: data) {
+            currentState = decoded
+            refreshMenuUI()
+        }
+    }
+
+    func writeState(_ st: AgentState) {
+        try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(st) {
+            let tmp = dataDir.appendingPathComponent("state.json.tmp")
+            try? data.write(to: tmp)
+            _ = try? FileManager.default.replaceItemAt(stateURL, withItemAt: tmp)
+            lastStateMtime = fileMtime(stateURL)
+        }
+    }
+
+    func loadSettings(force: Bool = false) {
+        let mtime = fileMtime(settingsURL)
+        if !force && mtime == lastSettingsMtime { return }
+        lastSettingsMtime = mtime
+        if let data = try? Data(contentsOf: settingsURL),
+           let decoded = try? JSONDecoder().decode(DinoSettings.self, from: data) {
+            settings.popupEnabled = decoded.popupEnabled ?? settings.popupEnabled ?? true
+            settings.popupDelayMs = decoded.popupDelayMs ?? settings.popupDelayMs ?? 1500
+            settings.popupPosition = decoded.popupPosition ?? settings.popupPosition ?? "bottom-right"
+            settings.soundEnabled = decoded.soundEnabled ?? settings.soundEnabled ?? true
+            settings.highScore = max(decoded.highScore ?? 0, settings.highScore ?? 0)
+            settings.totalGames = max(decoded.totalGames ?? 0, settings.totalGames ?? 0)
+            refreshMenuUI()
+            pushSettingsToJS()
+        }
+    }
+
+    func saveSettings() {
+        try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        if let data = try? enc.encode(settings) {
+            let tmp = dataDir.appendingPathComponent("settings.json.tmp")
+            try? data.write(to: tmp)
+            _ = try? FileManager.default.replaceItemAt(settingsURL, withItemAt: tmp)
+            lastSettingsMtime = fileMtime(settingsURL)
+        }
+    }
+
+    func tick() {
+        loadSettings()
+        loadState()
+
+        let nowMs = Date().timeIntervalSince1970 * 1000.0
+
+        // Check active preview test first
+        if let testUntil = currentState.testUntil {
+            if nowMs < testUntil {
+                if !isPanelVisible {
+                    showPopup(isTest: true)
+                }
+                return
+            } else {
+                currentState.testUntil = nil
+                writeState(currentState)
+                if currentState.status != "thinking" && isPanelVisible && !isClosingForDone {
+                    closePopupForDone()
+                }
+                return
+            }
+        }
+
+        let updatedAt = currentState.updatedAt ?? 0
+        let isStale = (nowMs - updatedAt) > 10 * 60 * 1000 // 10 min safety timeout
+        let isWaiting = (currentState.status == "waiting_for_user") && !isStale
+        let isThinking = (currentState.status == "thinking") && !isStale
+
+        if isWaiting {
+            if isPanelVisible && !isClosingForDone {
+                closePopupForDecision(reason: currentState.waitingReason ?? "Your Dino run is paused — returning you to Antigravity…")
+            }
+            return
+        }
+
+        if isThinking {
+            guard settings.popupEnabled ?? true else {
+                if isPanelVisible { hidePopupImmediately(restoreFocus: false, preserveRun: false) }
+                return
+            }
+            let turnStart = currentState.turnStartedAt ?? updatedAt
+            if dismissedTurnStartedAt == turnStart && turnStart > 0 {
+                return
+            }
+            let delayMs = pausedForDecision ? 0.0 : Double(settings.popupDelayMs ?? 1500)
+            if (nowMs - turnStart) >= delayMs {
+                if !isPanelVisible && !isClosingForDone {
+                    let wasPaused = pausedForDecision
+                    pausedForDecision = false
+                    showPopup(isTest: false, resumed: wasPaused)
+                }
+            }
+        } else {
+            pausedForDecision = false
+            if isPanelVisible && !isClosingForDone {
+                closePopupForDone()
+            }
+        }
+    }
+
+    func isAntigravityFrontmost(_ app: NSRunningApplication?) -> Bool {
+        guard let app = app else { return false }
+        let name = (app.localizedName ?? "").lowercased()
+        let bundle = (app.bundleIdentifier ?? "").lowercased()
+        return name.contains("antigravity")
+            || bundle.contains("antigravity")
+            || name.contains("electron")
+            || bundle.contains("codeium")
+            || bundle.contains("windsurf")
+            || bundle.contains("vscode")
+    }
+
+    func showPopup(isTest: Bool, resumed: Bool = false) {
+        guard webViewLoaded else { return }
+        isClosingForDone = false
+        isPanelVisible = true
+        positionPanel()
+
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != getpid() {
+            previousApp = front
+        }
+
+        let shouldFocus = isTest || isAntigravityFrontmost(previousApp)
+        panel.alphaValue = 0.0
+
+        if shouldFocus {
+            didActivateSelf = true
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            panel.makeFirstResponder(webView)
+        } else {
+            didActivateSelf = false
+            panel.orderFrontRegardless()
+        }
+
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = 0.16
+            panel.animator().alphaValue = 1.0
+        }
+
+        let turnStart = currentState.turnStartedAt ?? (Date().timeIntervalSince1970 * 1000.0)
+        let hs = settings.highScore ?? 0
+        let sound = settings.soundEnabled ?? true
+        let js = "window.__onPopupShow && window.__onPopupShow({turnStartedAt:\(turnStart),highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),isTest:\(isTest ? "true" : "false"),resumed:\(resumed ? "true" : "false")});"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    func closePopupForDecision(reason: String) {
+        isClosingForDone = true
+        pausedForDecision = true
+        let escaped = reason.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        webView.evaluateJavaScript("window.__onWaitingForUser && window.__onWaitingForUser(\"\(escaped)\");", completionHandler: nil)
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self = self, self.isClosingForDone else { return }
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.18
+                self.panel.animator().alphaValue = 0.0
+            }, completionHandler: {
+                self.hidePopupImmediately(restoreFocus: true, preserveRun: true)
+            })
+        }
+    }
+
+    func closePopupForDone() {
+        isClosingForDone = true
+        pausedForDecision = false
+        webView.evaluateJavaScript("window.__onAgentDone && window.__onAgentDone();", completionHandler: nil)
+
+        // Brief green "Ready!" confirmation then smooth fade-out and focus return
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            guard let self = self, self.isClosingForDone else { return }
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.18
+                self.panel.animator().alphaValue = 0.0
+            }, completionHandler: {
+                self.hidePopupImmediately(restoreFocus: true, preserveRun: false)
+            })
+        }
+    }
+
+    func hidePopupImmediately(restoreFocus: Bool, preserveRun: Bool = false) {
+        isClosingForDone = false
+        isPanelVisible = false
+        panel.orderOut(nil)
+        panel.alphaValue = 1.0
+        webView.evaluateJavaScript("window.__onPopupHide && window.__onPopupHide(\(preserveRun ? "true" : "false"));", completionHandler: nil)
+
+        if restoreFocus && didActivateSelf {
+            didActivateSelf = false
+            previousApp?.activate(options: [])
+        }
+    }
+
+    func pushSettingsToJS() {
+        guard webViewLoaded else { return }
+        let hs = settings.highScore ?? 0
+        let sound = settings.soundEnabled ?? true
+        let js = "window.__applySettings && window.__applySettings({highScore:\(hs),soundEnabled:\(sound ? "true" : "false")});"
+        webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+}
+
+// MARK: - Entry Point
+
+let args = CommandLine.arguments
+var htmlPath = ""
+var dataDirPath = (NSHomeDirectory() as NSString).appendingPathComponent(".gemini/antigravity-dino-data")
+
+var i = 1
+while i < args.count {
+    if args[i] == "--html" && i + 1 < args.count {
+        htmlPath = args[i + 1]
+        i += 2
+    } else if args[i] == "--data-dir" && i + 1 < args.count {
+        dataDirPath = args[i + 1]
+        i += 2
+    } else {
+        i += 1
+    }
+}
+
+if htmlPath.isEmpty {
+    let execURL = URL(fileURLWithPath: args[0]).resolvingSymlinksInPath()
+    let pluginRoot = execURL.deletingLastPathComponent().deletingLastPathComponent()
+    htmlPath = pluginRoot.appendingPathComponent("dist/popup.html").path
+}
+
+let app = NSApplication.shared
+let delegate = DinoPopupApp(htmlPath: htmlPath, dataDirPath: dataDirPath)
+app.delegate = delegate
+app.run()
