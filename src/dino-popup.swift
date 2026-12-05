@@ -268,6 +268,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             defer: false
         )
         panel.level = .floating
+        panel.hidesOnDeactivate = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
