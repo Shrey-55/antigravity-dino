@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Antigravity Dino</title>
+<style>
+  :root {
+    --bg: #161b22;
+    --bar: #0d1117;
+    --fg: #e6edf3;
+    --muted: #8b949e;
+    --border: rgba(255,255,255,0.09);
+    --surface: rgba(255,255,255,0.06);
+    --surface-hover: rgba(255,255,255,0.12);
+    --bubble-bg: #242c37;
+    --bubble-popped: #11161d;
+    --orb: #38bdf8;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f7f7f7;
+      --bar: #ffffff;
+      --fg: #1f2328;
+      --muted: #656d76;
+      --border: rgba(0,0,0,0.08);
+      --surface: rgba(0,0,0,0.05);
+      --surface-hover: rgba(0,0,0,0.10);
+      --bubble-bg: #e5e7eb;
+      --bubble-popped: #f3f4f6;
+      --orb: #0284c7;
+    }
+  }
+  * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+    background: var(--bg);
+    color: var(--fg);
+  }
+  .shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 36px;
+    padding: 0 8px 0 12px;
+    background: var(--bar);
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-weight: 500;
+    gap: 8px;
+  }
+  .topbar-left {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 118px;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f59e0b;
+    flex-shrink: 0;
+  }
+  .dot.thinking {
+    background: #f59e0b;
+    box-shadow: 0 0 8px rgba(245, 158, 11, 0.75);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .dot.done { background: #22c55e; box-shadow: 0 0 8px rgba(34, 197, 94, 0.8); }
+  .dot.decision { background: #f59e0b; box-shadow: 0 0 8px rgba(245, 158, 11, 0.9); }
+  .dot.test { background: #38bdf8; box-shadow: 0 0 8px rgba(56, 189, 248, 0.8); }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.82); }
+  }
+  #elapsed {
+    font-variant-numeric: tabular-nums;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .mode-bar {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    background: var(--surface);
+    padding: 2px;
+    border-radius: 8px;
+  }
+  .mode-btn {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    height: 24px;
+    padding: 0 7px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 12px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.12s ease, transform 0.08s ease;
+  }
+  .mode-btn:hover { background: var(--surface-hover); color: var(--fg); }
+  .mode-btn.active {
+    background: var(--bg);
+    color: var(--fg);
+    box-shadow: 0 1px 2px rgba(0,0,0,0.22);
+  }
+  .topbar-right {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 54px;
+    justify-content: flex-end;
+  }
+  .icon-btn {
+    border: none;
+    background: transparent;
+    color: inherit;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    font-size: 12px;
+    padding: 0;
+  }
+  .icon-btn:hover { background: var(--surface-hover); }
+
+  .stage {
+    position: relative;
+    flex: 1;
+    overflow: hidden;
+  }
+  .pane {
+    position: absolute;
+    inset: 0;
+    display: none;
+  }
+  .pane.active {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #dino-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: pointer;
+  }
+
+  /* Shared minimalist layout for Stroop, Math, Fidget, Breathe */
+  .mm-wrap {
+    width: 100%;
+    height: 100%;
+    padding: 12px 18px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .mm-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .mm-streak {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-weight: 600;
+    font-size: 11.5px;
+  }
+  .mm-prompt {
+    text-align: center;
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    line-height: 1.1;
+    transition: transform 0.12s ease;
+  }
+  .mm-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0; }
+  .mm-flash-ok { animation: popOk 0.18s ease; }
+  .mm-flash-err { animation: shakeErr 0.22s ease; }
+  @keyframes popOk {
+    0% { transform: scale(1); }
+    50% { transform: scale(1.08); }
+    100% { transform: scale(1); }
+  }
+  @keyframes shakeErr {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+  .mm-choices {
+    display: grid;
+    gap: 8px;
+  }
+  .mm-choices-4 { grid-template-columns: repeat(4, 1fr); }
+  .mm-choices-3 { grid-template-columns: repeat(3, 1fr); }
+  .mm-btn {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--fg);
+    border-radius: 9px;
+    padding: 9px 10px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: background 0.1s ease, transform 0.07s ease;
+  }
+  .mm-btn:hover { background: var(--surface-hover); }
+  .mm-btn:active { transform: scale(0.97); }
+  .mm-kbd {
+    font-size: 10px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--border);
+    color: var(--muted);
+  }
+  .mm-swatch {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .mm-chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .mm-chip:hover, .mm-chip.active {
+    color: var(--fg);
+    background: var(--surface-hover);
+  }
+
+  /* Clicky Grid */
+  .mm-grid {
+    flex: 1;
+    margin-top: 10px;
+    display: grid;
+    grid-template-columns: repeat(10, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+    gap: 7px;
+  }
+  .mm-bubble {
+    border: 1px solid var(--border);
+    background: var(--bubble-bg);
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: inset 0 2px 0 rgba(255,255,255,0.08), 0 2px 3px rgba(0,0,0,0.18);
+    transition: transform 0.08s ease, background 0.12s ease, box-shadow 0.12s ease;
+  }
+  .mm-bubble:hover { filter: brightness(1.08); }
+  .mm-bubble.popped {
+    background: var(--bubble-popped);
+    transform: scale(0.86);
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.35);
+    border-color: rgba(56, 189, 248, 0.35);
+  }
+
+  /* Breathe Orb */
+  .mm-breathe {
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+  .mm-orb-stage {
+    position: relative;
+    width: 116px;
+    height: 116px;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .mm-orb-ring {
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(56, 189, 248, 0.28) 0%, rgba(56, 189, 248, 0.04) 72%);
+    border: 2px solid var(--orb);
+    will-change: transform;
+  }
+  .mm-orb-core {
+    position: relative;
+    z-index: 1;
+    text-align: center;
+    transition: transform 0.12s ease;
+  }
+  .mm-orb-core.holding { transform: scale(1.06); }
+  .mm-orb-phase {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .mm-orb-sec {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 2px;
+  }
+  .mm-breathe-hint {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  /* Banners */
+  .banner {
+    position: absolute;
+    inset: 0;
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+    font-weight: 700;
+    font-size: 15px;
+    text-align: center;
+    padding: 0 16px;
+    z-index: 10;
+  }
+  .banner.visible { opacity: 1; }
+  .banner-done { background: rgba(22, 163, 74, 0.92); }
+  .banner-decision { background: rgba(217, 119, 6, 0.94); }
+  .banner-sub { font-size: 12px; font-weight: 500; opacity: 0.92; }
+</style>
+</head>
+<body>
+  <div class="shell">
+    <div class="topbar">
+      <div class="topbar-left">
+        <span id="status-dot" class="dot thinking"></span>
+        <span id="status-text">Thinking…</span>
+        <span id="elapsed">0:00</span>
+      </div>
+
+      <div class="mode-bar" title="Press Tab to cycle modes">
+        <button class="mode-btn active" data-mode="dino" title="Dino Runner (Tab)">🦖</button>
+        <button class="mode-btn" data-mode="stroop" title="Color Clash — Stroop Reflex">🎨</button>
+        <button class="mode-btn" data-mode="math" title="Quick Math / Dev Sprint">🔢</button>
+        <button class="mode-btn" data-mode="fidget" title="Clicky Grid — Bubble Wrap">🫧</button>
+        <button class="mode-btn" data-mode="breathe" title="Breathe Orb — 4-4-4-4">🌬️</button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="sound-btn" class="icon-btn" title="Mute sound">🔊</button>
+        <button id="close-btn" class="icon-btn" title="Hide for this turn (Esc)">✕</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div id="pane-dino" class="pane active"><canvas id="dino-canvas"></canvas></div>
+      <div id="pane-stroop" class="pane"></div>
+      <div id="pane-math" class="pane"></div>
+      <div id="pane-fidget" class="pane"></div>
+      <div id="pane-breathe" class="pane"></div>
+
+      <div id="done-banner" class="banner banner-done">
+        <div>✓ Antigravity is done!</div>
+        <div class="banner-sub">Returning you to your chat…</div>
+      </div>
+      <div id="decision-banner" class="banner banner-decision">
+        <div>⏸ Antigravity needs your decision!</div>
+        <div id="decision-sub" class="banner-sub">Paused — returning you to Antigravity…</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./dino-engine.js"></script>
+  <script src="./mini-modes.js"></script>
+  <script src="./popup.js"></script>
+</body>
+</html>

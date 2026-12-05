@@ -18,6 +18,7 @@ struct DinoSettings: Codable {
     var popupDelayMs: Int?
     var popupPosition: String?   // "bottom-right" | "center" | "top-right"
     var soundEnabled: Bool?
+    var activeMode: String?      // "dino" | "stroop" | "math" | "fidget" | "breathe"
     var highScore: Int?
     var totalGames: Int?
 }
@@ -53,6 +54,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         popupDelayMs: 1500,
         popupPosition: "bottom-right",
         soundEnabled: true,
+        activeMode: "dino",
         highScore: 0,
         totalGames: 0
     )
@@ -258,7 +260,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     // MARK: - Panel & WKWebView
 
     func setupPanel() {
-        let rect = NSRect(x: 0, y: 0, width: 560, height: 222)
+        let rect = NSRect(x: 0, y: 0, width: 560, height: 236)
         panel = DinoPanel(
             contentRect: rect,
             styleMask: [.borderless],
@@ -290,9 +292,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         container.addSubview(webView)
         panel.contentView = container
 
-        if let html = try? String(contentsOf: htmlURL, encoding: .utf8) {
-            webView.loadHTMLString(html, baseURL: htmlURL.deletingLastPathComponent())
-        }
+        webView.loadFileURL(htmlURL, allowingReadAccessTo: htmlURL.deletingLastPathComponent())
         positionPanel()
     }
 
@@ -350,6 +350,11 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
                 saveSettings()
                 refreshMenuUI()
             }
+        case "setMode":
+            if let mode = body["mode"] as? String {
+                settings.activeMode = mode
+                saveSettings()
+            }
         case "dismiss":
             dismissedTurnStartedAt = currentState.turnStartedAt ?? 0
             if currentState.testUntil != nil {
@@ -399,6 +404,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             settings.popupDelayMs = decoded.popupDelayMs ?? settings.popupDelayMs ?? 1500
             settings.popupPosition = decoded.popupPosition ?? settings.popupPosition ?? "bottom-right"
             settings.soundEnabled = decoded.soundEnabled ?? settings.soundEnabled ?? true
+            settings.activeMode = decoded.activeMode ?? settings.activeMode ?? "dino"
             settings.highScore = max(decoded.highScore ?? 0, settings.highScore ?? 0)
             settings.totalGames = max(decoded.totalGames ?? 0, settings.totalGames ?? 0)
             refreshMenuUI()
@@ -522,7 +528,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         let turnStart = currentState.turnStartedAt ?? (Date().timeIntervalSince1970 * 1000.0)
         let hs = settings.highScore ?? 0
         let sound = settings.soundEnabled ?? true
-        let js = "window.__onPopupShow && window.__onPopupShow({turnStartedAt:\(turnStart),highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),isTest:\(isTest ? "true" : "false"),resumed:\(resumed ? "true" : "false")});"
+        let mode = settings.activeMode ?? "dino"
+        let js = "window.__onPopupShow && window.__onPopupShow({turnStartedAt:\(turnStart),highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),mode:\"\(mode)\",isTest:\(isTest ? "true" : "false"),resumed:\(resumed ? "true" : "false")});"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
@@ -577,7 +584,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         guard webViewLoaded else { return }
         let hs = settings.highScore ?? 0
         let sound = settings.soundEnabled ?? true
-        let js = "window.__applySettings && window.__applySettings({highScore:\(hs),soundEnabled:\(sound ? "true" : "false")});"
+        let mode = settings.activeMode ?? "dino"
+        let js = "window.__applySettings && window.__applySettings({highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),mode:\"\(mode)\"});"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 }
@@ -604,7 +612,7 @@ while i < args.count {
 if htmlPath.isEmpty {
     let execURL = URL(fileURLWithPath: args[0]).resolvingSymlinksInPath()
     let pluginRoot = execURL.deletingLastPathComponent().deletingLastPathComponent()
-    htmlPath = pluginRoot.appendingPathComponent("dist/popup.html").path
+    htmlPath = pluginRoot.appendingPathComponent("ui/popup.html").path
 }
 
 let app = NSApplication.shared
