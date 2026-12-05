@@ -31,12 +31,12 @@
       this.milestoneScore = 0;
       this.soundEnabled = options.soundEnabled !== false;
 
-      // Calmer ~8/10 fidget pace (normalized to 60fps via dt)
-      this.baseSpeed = 5.4;
-      this.maxSpeed = 11.6;
+      // Balanced ~8.7/10 fidget pace (normalized to 60fps via dt)
+      this.baseSpeed = 5.8;
+      this.maxSpeed = 12.8;
       this.speed = this.baseSpeed;
-      this.gravity = 0.60;
-      this.jumpVelocity = -11.3;
+      this.gravity = 0.61;
+      this.jumpVelocity = -11.35;
 
       this.dino = {
         x: 46,
@@ -348,8 +348,8 @@
 
       if (this.state !== 'running' || this.frozen || this.paused) return;
 
-      // Smooth gradual acceleration (~8/10 pace)
-      this.speed = Math.min(this.maxSpeed, this.baseSpeed + this.score * 0.0014);
+      // Smooth gradual acceleration (~8.7/10 pace)
+      this.speed = Math.min(this.maxSpeed, this.baseSpeed + this.score * 0.0018);
 
       this.distance += this.speed * step * 0.16;
       const newScore = Math.floor(this.distance);
@@ -409,8 +409,8 @@
       this.spawnTimer -= dtSec;
       if (this.spawnTimer <= 0) {
         this._spawnObstacle();
-        const minGap = Math.max(0.80, 1.55 - (this.speed - this.baseSpeed) * 0.055);
-        this.spawnTimer = minGap + Math.random() * 0.80;
+        const minGap = Math.max(0.70, 1.46 - (this.speed - this.baseSpeed) * 0.060);
+        this.spawnTimer = minGap + Math.random() * 0.72;
       }
 
       const dinoBox = this._getDinoHitbox();
@@ -438,7 +438,7 @@
     }
 
     _spawnObstacle() {
-      const canPtero = this.score >= 380 && Math.random() < 0.20;
+      const canPtero = this.score >= 300 && Math.random() < 0.23;
       if (canPtero) {
         const lanes = [this.groundY - 58, this.groundY - 40, this.groundY - 26];
         const y = lanes[Math.floor(Math.random() * lanes.length)];
@@ -450,7 +450,7 @@
           h: 28,
           wingFrame: 0,
           wingTimer: 0,
-          extraSpeed: 0.4,
+          extraSpeed: 0.55,
         });
         return;
       }
@@ -461,7 +461,7 @@
         { kind: 'small2', w: 34, h: 34 },
         { kind: 'mixed', w: 46, h: 46 },
       ];
-      const maxIdx = this.score < 160 ? 2 : variants.length;
+      const maxIdx = this.score < 110 ? 2 : variants.length;
       const v = variants[Math.floor(Math.random() * maxIdx)];
       this.obstacles.push({
         type: 'cactus',

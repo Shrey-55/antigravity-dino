@@ -198,31 +198,37 @@
       if (this.devMode) {
         const kind = Math.floor(Math.random() * 3);
         if (kind === 0) {
-          const p = 3 + Math.floor(Math.random() * 8);
+          const p = 4 + Math.floor(Math.random() * 9); // 2^4 .. 2^12
           return { text: `2^${p} =`, ans: 1 << p };
         }
         if (kind === 1) {
-          const val = 10 + Math.floor(Math.random() * 54);
+          const val = 18 + Math.floor(Math.random() * 140); // 0x12 .. 0x9D
           return { text: `0x${val.toString(16).toUpperCase()} =`, ans: val };
         }
-        const val = 5 + Math.floor(Math.random() * 27);
+        const val = 17 + Math.floor(Math.random() * 79); // 5-7 bit binary
         return { text: `0b${val.toString(2)} =`, ans: val };
       }
 
-      const op = Math.floor(Math.random() * 3);
-      if (op === 0) {
-        const a = 7 + Math.floor(Math.random() * 39);
-        const b = 6 + Math.floor(Math.random() * 34);
+      const r = Math.random();
+      if (r < 0.28) {
+        const a = 14 + Math.floor(Math.random() * 66);
+        const b = 13 + Math.floor(Math.random() * 56);
         return { text: `${a} + ${b} =`, ans: a + b };
       }
-      if (op === 1) {
-        const a = 24 + Math.floor(Math.random() * 65);
-        const b = 7 + Math.floor(Math.random() * (a - 10));
+      if (r < 0.56) {
+        const a = 45 + Math.floor(Math.random() * 90);
+        const b = 14 + Math.floor(Math.random() * (a - 20));
         return { text: `${a} − ${b} =`, ans: a - b };
       }
-      const a = 3 + Math.floor(Math.random() * 10);
-      const b = 3 + Math.floor(Math.random() * 10);
-      return { text: `${a} × ${b} =`, ans: a * b };
+      if (r < 0.80) {
+        const a = 4 + Math.floor(Math.random() * 11); // 4..14
+        const b = 4 + Math.floor(Math.random() * 9);  // 4..12
+        return { text: `${a} × ${b} =`, ans: a * b };
+      }
+      // Clean integer division
+      const divisor = 3 + Math.floor(Math.random() * 10); // 3..12
+      const ans = 4 + Math.floor(Math.random() * 15);     // 4..18
+      return { text: `${divisor * ans} ÷ ${divisor} =`, ans };
     }
 
     _renderTyped() {
