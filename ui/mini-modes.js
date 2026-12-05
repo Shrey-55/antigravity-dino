@@ -154,7 +154,7 @@
     setFrozen(f) { this.frozen = f; }
   }
 
-  // 2. Quick Math / Dev Sprint
+  // 2. Quick Math / Dev Sprint (direct number entry — Zetamac-style auto-advance!)
   class MathMode {
     constructor(root, getSoundEnabled) {
       this.root = root;
@@ -163,7 +163,8 @@
       this.frozen = false;
       this.devMode = false;
       this.streak = 0;
-      this.correctSlot = 0;
+      this.answerValue = 0;
+      this.typed = '';
 
       this.root.innerHTML = `
         <div class="mm-wrap">
@@ -171,14 +172,17 @@
             <button class="mm-chip" id="math-dev-btn">Standard</button>
             <span class="mm-streak" id="math-streak">Streak 0</span>
           </div>
-          <div class="mm-prompt mm-mono" id="math-eq">14 + 29 = ?</div>
-          <div class="mm-choices mm-choices-3" id="math-btns"></div>
+          <div class="mm-math-row">
+            <span class="mm-prompt mm-mono" id="math-eq">14 + 29 =</span>
+            <span class="mm-input-box mm-mono" id="math-input"><span class="mm-placeholder">?</span></span>
+          </div>
+          <div class="mm-math-hint">Type the number · auto-advances when right · <strong>Backspace</strong> to edit · <strong>Enter</strong> to skip/check</div>
         </div>
       `;
       this.eqEl = this.root.querySelector('#math-eq');
+      this.inputEl = this.root.querySelector('#math-input');
       this.streakEl = this.root.querySelector('#math-streak');
       this.devBtn = this.root.querySelector('#math-dev-btn');
-      const btnsEl = this.root.querySelector('#math-btns');
 
       this.devBtn.addEventListener('click', () => {
         this.devMode = !this.devMode;
@@ -187,14 +191,6 @@
         this.nextProblem();
       });
 
-      this.choiceButtons = [];
-      for (let i = 0; i < 3; i++) {
-        const btn = document.createElement('button');
-        btn.className = 'mm-btn mm-mono';
-        btn.addEventListener('click', () => this.answer(i));
-        btnsEl.appendChild(btn);
-        this.choiceButtons.push(btn);
-      }
       this.nextProblem();
     }
 
@@ -203,84 +199,112 @@
         const kind = Math.floor(Math.random() * 3);
         if (kind === 0) {
           const p = 3 + Math.floor(Math.random() * 8);
-          const ans = 1 << p;
-          return { text: `2^${p} = ?`, ans, spread: [ans / 2, ans * 2, ans + 8, ans - 8] };
+          return { text: `2^${p} =`, ans: 1 << p };
         }
         if (kind === 1) {
           const val = 10 + Math.floor(Math.random() * 54);
-          return { text: `0x${val.toString(16).toUpperCase()} = ?`, ans: val, spread: [val + 2, val - 2, val + 16, val - 10] };
+          return { text: `0x${val.toString(16).toUpperCase()} =`, ans: val };
         }
         const val = 5 + Math.floor(Math.random() * 27);
-        return { text: `0b${val.toString(2)} = ?`, ans: val, spread: [val + 1, val - 1, val + 2, val + 4] };
+        return { text: `0b${val.toString(2)} =`, ans: val };
       }
 
       const op = Math.floor(Math.random() * 3);
       if (op === 0) {
         const a = 7 + Math.floor(Math.random() * 39);
         const b = 6 + Math.floor(Math.random() * 34);
-        const ans = a + b;
-        return { text: `${a} + ${b} = ?`, ans, spread: [ans + 10, ans - 10, ans + 2, ans - 2, ans + 1] };
+        return { text: `${a} + ${b} =`, ans: a + b };
       }
       if (op === 1) {
         const a = 24 + Math.floor(Math.random() * 65);
         const b = 7 + Math.floor(Math.random() * (a - 10));
-        const ans = a - b;
-        return { text: `${a} − ${b} = ?`, ans, spread: [ans + 10, ans - 10, ans + 2, ans - 2, ans + 1] };
+        return { text: `${a} − ${b} =`, ans: a - b };
       }
       const a = 3 + Math.floor(Math.random() * 10);
       const b = 3 + Math.floor(Math.random() * 10);
-      const ans = a * b;
-      return { text: `${a} × ${b} = ?`, ans, spread: [ans + a, ans - b, ans + 2, ans - 2, ans + 10] };
+      return { text: `${a} × ${b} =`, ans: a * b };
+    }
+
+    _renderTyped() {
+      if (this.typed.length === 0) {
+        this.inputEl.innerHTML = '<span class="mm-placeholder">?</span>';
+      } else {
+        this.inputEl.textContent = this.typed;
+      }
     }
 
     nextProblem() {
-      const { text, ans, spread } = this._genProblem();
+      const { text, ans } = this._genProblem();
+      this.answerValue = ans;
+      this.typed = '';
       this.eqEl.textContent = text;
-      const distractors = [];
-      for (const c of spread) {
-        const n = Math.round(c);
-        if (n > 0 && n !== ans && !distractors.includes(n)) distractors.push(n);
-        if (distractors.length === 2) break;
-      }
-      while (distractors.length < 2) {
-        const n = ans + distractors.length + 3;
-        if (!distractors.includes(n)) distractors.push(n);
-      }
-      const opts = [ans, distractors[0], distractors[1]].sort(() => Math.random() - 0.5);
-      this.correctSlot = opts.indexOf(ans);
-      opts.forEach((val, idx) => {
-        this.choiceButtons[idx].innerHTML = `<span class="mm-kbd">${idx + 1}</span><span>${val}</span>`;
-      });
+      this._renderTyped();
     }
 
-    answer(slot) {
-      if (!this.active || this.frozen) return;
-      if (slot === this.correctSlot) {
-        this.streak += 1;
-        this.synth.tone(587.33, 0.06, 'triangle', 0.045, 0);
-        this.synth.tone(783.99, 0.08, 'triangle', 0.04, 0.05);
-        this.eqEl.classList.remove('mm-flash-ok', 'mm-flash-err');
-        void this.eqEl.offsetWidth;
-        this.eqEl.classList.add('mm-flash-ok');
-      } else {
-        this.streak = 0;
-        this.synth.tone(175, 0.12, 'sawtooth', 0.032);
-        this.eqEl.classList.remove('mm-flash-ok', 'mm-flash-err');
-        void this.eqEl.offsetWidth;
-        this.eqEl.classList.add('mm-flash-err');
-      }
+    _triggerSuccess() {
+      this.streak += 1;
       this.streakEl.textContent = `Streak ${this.streak}`;
-      this.nextProblem();
+      this.synth.tone(587.33, 0.06, 'triangle', 0.045, 0);
+      this.synth.tone(783.99, 0.08, 'triangle', 0.04, 0.05);
+      this.inputEl.classList.remove('mm-flash-ok', 'mm-flash-err');
+      void this.inputEl.offsetWidth;
+      this.inputEl.classList.add('mm-flash-ok');
+      setTimeout(() => this.nextProblem(), 110);
+    }
+
+    _triggerWrong() {
+      this.streak = 0;
+      this.streakEl.textContent = `Streak ${this.streak}`;
+      this.synth.tone(175, 0.12, 'sawtooth', 0.032);
+      this.inputEl.classList.remove('mm-flash-ok', 'mm-flash-err');
+      void this.inputEl.offsetWidth;
+      this.inputEl.classList.add('mm-flash-err');
+      this.typed = '';
+      this._renderTyped();
     }
 
     handleKeyDown(e) {
       if (!this.active || this.frozen) return false;
-      const map = { Digit1: 0, Digit2: 1, Digit3: 2, ArrowLeft: 0, ArrowDown: 1, ArrowRight: 2 };
-      if (e.code in map) {
+      if (e.metaKey || e.ctrlKey || e.altKey) return false;
+
+      if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
-        this.answer(map[e.code]);
+        if (this.typed.length >= 5) return true;
+        this.typed += e.key;
+        this._renderTyped();
+        this.synth.tone(420, 0.025, 'sine', 0.018);
+
+        const targetStr = String(this.answerValue);
+        if (this.typed === targetStr) {
+          this._triggerSuccess();
+        }
         return true;
       }
+
+      if (e.code === 'Backspace') {
+        e.preventDefault();
+        if (this.typed.length > 0) {
+          this.typed = this.typed.slice(0, -1);
+          this._renderTyped();
+        }
+        return true;
+      }
+
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        if (this.typed === '') {
+          // Empty Enter skips to a fresh problem
+          this.streak = 0;
+          this.streakEl.textContent = 'Streak 0';
+          this.nextProblem();
+        } else if (this.typed === String(this.answerValue)) {
+          this._triggerSuccess();
+        } else {
+          this._triggerWrong();
+        }
+        return true;
+      }
+
       return false;
     }
 
