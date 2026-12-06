@@ -52,7 +52,7 @@ Works globally across **all projects and workspaces** with no restart required.
 | `P` | Pause / resume Dino manually |
 | `Esc` | Dismiss popup for the rest of the current turn |
 
-Click the **🦖** icon in your macOS menu bar anytime to preview the popup, toggle auto-popup on/off, or adjust delay (`0s`, `1.5s`, `3s`), position (`Bottom-Right`, `Center`, `Top-Right`), and sound.
+Click the **🦖** icon in your macOS menu bar anytime to preview the popup, toggle auto-popup, **Hide on Click Away**, or **Posture Reminders (~50%)**, or adjust delay (`0s`, `1.5s`, `3s`), position (`Bottom-Right`, `Center`, `Top-Right`), and sound.
 
 ---
 

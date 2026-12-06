@@ -19,6 +19,7 @@ struct DinoSettings: Codable {
     var popupPosition: String?   // "bottom-right" | "center" | "top-right"
     var soundEnabled: Bool?
     var postureReminder: Bool?
+    var hideOnClickAway: Bool?
     var activeMode: String?      // "dino" | "stroop" | "math" | "fidget" | "breathe"
     var highScore: Int?
     var totalGames: Int?
@@ -56,6 +57,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         popupPosition: "bottom-right",
         soundEnabled: true,
         postureReminder: true,
+        hideOnClickAway: true,
         activeMode: "dino",
         highScore: 0,
         totalGames: 0
@@ -75,6 +77,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     var autoPopupMenuItem: NSMenuItem!
     var soundMenuItem: NSMenuItem!
     var postureMenuItem: NSMenuItem!
+    var hideOnClickAwayMenuItem: NSMenuItem!
     var posItems: [String: NSMenuItem] = [:]
     var delayItems: [Int: NSMenuItem] = [:]
 
@@ -129,8 +132,9 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        // Clicking anywhere outside the popup (another project tab, another app, etc.)
+        // When "Hide on Click Away" is enabled, clicking outside the popup
         // immediately hides it for the rest of this turn so it never interrupts you.
+        guard settings.hideOnClickAway ?? true else { return }
         if isPanelVisible && !isClosingForDone {
             dismissedTurnStartedAt = currentState.turnStartedAt ?? 0
             if currentState.testUntil != nil {
@@ -177,6 +181,10 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         postureMenuItem = NSMenuItem(title: "Posture Reminders (~50%)", action: #selector(togglePostureMenu), keyEquivalent: "")
         postureMenuItem.target = self
         menu.addItem(postureMenuItem)
+
+        hideOnClickAwayMenuItem = NSMenuItem(title: "Hide on Click Away", action: #selector(toggleHideOnClickAway), keyEquivalent: "")
+        hideOnClickAwayMenuItem.target = self
+        menu.addItem(hideOnClickAwayMenuItem)
 
         // Position submenu
         let posMenu = NSMenu()
@@ -226,6 +234,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         autoPopupMenuItem?.state = (settings.popupEnabled ?? true) ? .on : .off
         soundMenuItem?.state = (settings.soundEnabled ?? true) ? .on : .off
         postureMenuItem?.state = (settings.postureReminder ?? true) ? .on : .off
+        hideOnClickAwayMenuItem?.state = (settings.hideOnClickAway ?? true) ? .on : .off
 
         let pos = settings.popupPosition ?? "bottom-right"
         for (k, item) in posItems { item.state = (k == pos) ? .on : .off }
@@ -261,6 +270,12 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         settings.postureReminder = !(settings.postureReminder ?? true)
         saveSettings()
         pushSettingsToJS()
+        refreshMenuUI()
+    }
+
+    @objc func toggleHideOnClickAway() {
+        settings.hideOnClickAway = !(settings.hideOnClickAway ?? true)
+        saveSettings()
         refreshMenuUI()
     }
 
@@ -434,6 +449,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             settings.popupPosition = decoded.popupPosition ?? settings.popupPosition ?? "bottom-right"
             settings.soundEnabled = decoded.soundEnabled ?? settings.soundEnabled ?? true
             settings.postureReminder = decoded.postureReminder ?? settings.postureReminder ?? true
+            settings.hideOnClickAway = decoded.hideOnClickAway ?? settings.hideOnClickAway ?? true
             settings.activeMode = decoded.activeMode ?? settings.activeMode ?? "dino"
             settings.highScore = max(decoded.highScore ?? 0, settings.highScore ?? 0)
             settings.totalGames = max(decoded.totalGames ?? 0, settings.totalGames ?? 0)
@@ -501,8 +517,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             let delayMs = pausedForDecision ? 0.0 : Double(settings.popupDelayMs ?? 1500)
             if (nowMs - turnStart) >= delayMs {
                 if !isPanelVisible && !isClosingForDone {
-                    // Only auto-open while Antigravity is the active app (never pop up over other apps)
-                    if isAntigravityFrontmost(NSWorkspace.shared.frontmostApplication) {
+                    let onlyOverAntigravity = settings.hideOnClickAway ?? true
+                    if !onlyOverAntigravity || isAntigravityFrontmost(NSWorkspace.shared.frontmostApplication) {
                         let wasPaused = pausedForDecision
                         pausedForDecision = false
                         showPopup(isTest: false, resumed: wasPaused)
