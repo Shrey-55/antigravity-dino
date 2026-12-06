@@ -8,6 +8,7 @@
   const doneBanner = document.getElementById('done-banner');
   const decisionBanner = document.getElementById('decision-banner');
   const decisionSub = document.getElementById('decision-sub');
+  const postureToast = document.getElementById('posture-toast');
   const soundBtn = document.getElementById('sound-btn');
   const closeBtn = document.getElementById('close-btn');
   const modeBtns = Array.from(document.querySelectorAll('.mode-btn'));
@@ -25,6 +26,32 @@
   let isDone = false;
   let isHidden = true;
   let soundEnabled = true;
+  let postureReminder = true;
+  let postureTimer = null;
+
+  const POSTURE_CUES = [
+    '🪑 Sit tall · drop your shoulders',
+    '🪑 Posture check · straighten your back',
+    '🪑 Unclench your jaw · relax shoulders',
+    '🪑 Chin back · sit up straight',
+    '🪑 Quick posture reset · shoulders down',
+  ];
+
+  function maybeShowPostureToast() {
+    if (postureTimer) {
+      clearTimeout(postureTimer);
+      postureTimer = null;
+    }
+    postureToast.classList.remove('visible');
+    if (!postureReminder || Math.random() >= 0.5) return;
+
+    postureToast.textContent = POSTURE_CUES[Math.floor(Math.random() * POSTURE_CUES.length)];
+    requestAnimationFrame(() => postureToast.classList.add('visible'));
+    postureTimer = setTimeout(() => {
+      postureToast.classList.remove('visible');
+      postureTimer = null;
+    }, 3800);
+  }
 
   function postNative(payload) {
     try {
@@ -145,6 +172,9 @@
       dino.setSoundEnabled(soundEnabled);
       updateSoundIcon();
     }
+    if (typeof payload.postureReminder === 'boolean') {
+      postureReminder = payload.postureReminder;
+    }
     if (payload.mode && MODE_ORDER.includes(payload.mode)) {
       activeMode = payload.mode;
     }
@@ -164,6 +194,9 @@
       dino.setPaused(true, 'RUN SAVED — PRESS SPACE TO RESUME');
     } else if (dino.state === 'gameover') {
       dino.resetToReady();
+    }
+    if (!payload.resumed) {
+      maybeShowPostureToast();
     }
     window.focus();
   };
@@ -201,6 +234,11 @@
     }
     doneBanner.classList.remove('visible');
     decisionBanner.classList.remove('visible');
+    postureToast.classList.remove('visible');
+    if (postureTimer) {
+      clearTimeout(postureTimer);
+      postureTimer = null;
+    }
   };
 
   window.__onBackstage = () => {
@@ -219,6 +257,9 @@
       soundEnabled = payload.soundEnabled;
       dino.setSoundEnabled(soundEnabled);
       updateSoundIcon();
+    }
+    if (typeof payload.postureReminder === 'boolean') {
+      postureReminder = payload.postureReminder;
     }
     if (payload.mode && MODE_ORDER.includes(payload.mode)) {
       setMode(payload.mode, false);

@@ -24,6 +24,7 @@ Built for fidgety & ADHD brains: zero npm, zero sunk-cost progression, keyboard-
 - **Auto-Pause for Decisions:** When Antigravity asks a question (`ask_question`) or requests plan feedback, your Dino run is **paused in place**, the popup chimes and hides to return focus, and pops right back up where you left off once you answer.
 - **Auto-Pause on Focus Loss:** Clicking back into Antigravity (e.g., to approve a command) automatically pauses Dino so you never crash into a cactus.
 - **Auto-Close When Done:** The instant `Stop` fires, it saves your high score, flashes **"✓ Antigravity is done!"**, fades out, and returns focus to Antigravity.
+- **Occasional Posture Reminders (~50%):** Half the time the popup opens, a subtle non-blocking pill gently reminds you to sit tall and relax your shoulders (toggleable from the 🦖 menu bar).
 
 ---
 
