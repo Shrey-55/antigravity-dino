@@ -241,16 +241,6 @@
     }
   };
 
-  window.__onBackstage = () => {
-    if (!isHidden && !dino.frozen && dino.state === 'running' && !dino.paused) {
-      dino.setPaused(true, 'RUN SAVED — PRESS SPACE TO RESUME');
-    }
-  };
-
-  window.__onBackstageResume = () => {
-    window.focus();
-  };
-
   window.__applySettings = (payload = {}) => {
     if (typeof payload.highScore === 'number') dino.setHighScore(payload.highScore);
     if (typeof payload.soundEnabled === 'boolean') {

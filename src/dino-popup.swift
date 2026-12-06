@@ -63,8 +63,6 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
     var isPanelVisible = false
     var isClosingForDone = false
-    var isBackstage = false
-    var backstageSinceMs: Double = 0
     var pausedForDecision = false
     var dismissedTurnStartedAt: Double = 0
     var previousApp: NSRunningApplication?
@@ -131,15 +129,15 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        // When user clicks Antigravity (e.g. to read/click an approval option) or another app,
-        // tuck the popup cleanly behind so it never lingers in the way, and pause their run.
-        if isPanelVisible && !isClosingForDone && !isBackstage {
-            isBackstage = true
-            backstageSinceMs = Date().timeIntervalSince1970 * 1000.0
-            didActivateSelf = false
-            webView.evaluateJavaScript("window.__onBackstage && window.__onBackstage();", completionHandler: nil)
-            panel.level = .normal
-            panel.orderBack(nil)
+        // Clicking anywhere outside the popup (another project tab, another app, etc.)
+        // immediately hides it for the rest of this turn so it never interrupts you.
+        if isPanelVisible && !isClosingForDone {
+            dismissedTurnStartedAt = currentState.turnStartedAt ?? 0
+            if currentState.testUntil != nil {
+                currentState.testUntil = nil
+                writeState(currentState)
+            }
+            hidePopupImmediately(restoreFocus: false, preserveRun: false)
         }
     }
 
@@ -486,12 +484,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
         if isWaiting {
             if isPanelVisible && !isClosingForDone {
-                if isBackstage {
-                    pausedForDecision = true
-                    hidePopupImmediately(restoreFocus: false, preserveRun: true)
-                } else {
-                    closePopupForDecision(reason: currentState.waitingReason ?? "Your Dino run is paused — returning you to Antigravity…")
-                }
+                closePopupForDecision(reason: currentState.waitingReason ?? "Your Dino run is paused — returning you to Antigravity…")
             }
             return
         }
@@ -505,29 +498,21 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             if dismissedTurnStartedAt == turnStart && turnStart > 0 {
                 return
             }
-            // If tucked backstage while user answered an option, pop back once fresh activity arrives
-            if isPanelVisible && isBackstage && !isClosingForDone {
-                if updatedAt > (backstageSinceMs + 250) && isAntigravityFrontmost(NSWorkspace.shared.frontmostApplication) {
-                    bringBackFromBackstage()
-                }
-                return
-            }
             let delayMs = pausedForDecision ? 0.0 : Double(settings.popupDelayMs ?? 1500)
             if (nowMs - turnStart) >= delayMs {
                 if !isPanelVisible && !isClosingForDone {
-                    let wasPaused = pausedForDecision
-                    pausedForDecision = false
-                    showPopup(isTest: false, resumed: wasPaused)
+                    // Only auto-open while Antigravity is the active app (never pop up over other apps)
+                    if isAntigravityFrontmost(NSWorkspace.shared.frontmostApplication) {
+                        let wasPaused = pausedForDecision
+                        pausedForDecision = false
+                        showPopup(isTest: false, resumed: wasPaused)
+                    }
                 }
             }
         } else {
             pausedForDecision = false
             if isPanelVisible && !isClosingForDone {
-                if isBackstage {
-                    hidePopupImmediately(restoreFocus: false, preserveRun: false)
-                } else {
-                    closePopupForDone()
-                }
+                closePopupForDone()
             }
         }
     }
@@ -547,7 +532,6 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     func showPopup(isTest: Bool, resumed: Bool = false) {
         guard webViewLoaded else { return }
         isClosingForDone = false
-        isBackstage = false
         isPanelVisible = true
         panel.level = .floating
         positionPanel()
@@ -618,23 +602,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         }
     }
 
-    func bringBackFromBackstage() {
-        isBackstage = false
-        let front = NSWorkspace.shared.frontmostApplication
-        if front?.processIdentifier != getpid() {
-            previousApp = front
-        }
-        panel.level = .floating
-        didActivateSelf = true
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(webView)
-        webView.evaluateJavaScript("window.__onBackstageResume && window.__onBackstageResume();", completionHandler: nil)
-    }
-
     func hidePopupImmediately(restoreFocus: Bool, preserveRun: Bool = false) {
         isClosingForDone = false
-        isBackstage = false
         isPanelVisible = false
         panel.level = .floating
         panel.orderOut(nil)
