@@ -180,7 +180,7 @@
     }
     if (payload.isTest) {
       statusDot.className = 'dot test';
-      statusText.textContent = 'Preview';
+      statusText.textContent = 'Free Play';
     } else {
       statusDot.className = 'dot thinking';
       statusText.textContent = 'Thinking…';

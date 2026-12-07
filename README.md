@@ -44,6 +44,7 @@ Works globally across **all projects and workspaces** with no restart required.
 
 | Key / Action | Effect |
 | :--- | :--- |
+| `⌃⌥D` *(Ctrl+Option+D)* | Summon / toggle the popup anytime (even after clicking away) |
 | `Tab` / `Shift+Tab` | Cycle between the 5 modes |
 | `Space` / `↑` / `↓` | Dino jump / duck · Breathe hold |
 | `1–4` / `R,B,G,Y` | Answer in Color Clash |
@@ -52,7 +53,7 @@ Works globally across **all projects and workspaces** with no restart required.
 | `P` | Pause / resume Dino manually |
 | `Esc` | Dismiss popup for the rest of the current turn |
 
-Click the **🦖** icon in your macOS menu bar anytime to preview the popup, toggle auto-popup, **Hide on Click Away**, or **Posture Reminders (~50%)**, or adjust delay (`0s`, `1.5s`, `3s`), position (`Bottom-Right`, `Center`, `Top-Right`), and sound.
+Click the **🦖** icon in your macOS menu bar anytime to **Show / Hide Popup (`⌃⌥D`)**, toggle auto-popup, **Hide on Click Away**, or **Posture Reminders (~50%)**, or adjust delay (`0s`, `1.5s`, `3s`), position (`Bottom-Right`, `Center`, `Top-Right`), and sound.
 
 ---
 

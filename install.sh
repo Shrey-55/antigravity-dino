@@ -59,7 +59,7 @@ chmod +x "$PLUGIN_DIR/scripts/hook.sh" "$PLUGIN_DIR/install.sh" "$PLUGIN_DIR/uni
 
 echo "→ Compiling native macOS floating popup (~2s, zero dependencies)..."
 mkdir -p "$PLUGIN_DIR/bin"
-swiftc -O -framework Cocoa -framework WebKit \
+swiftc -O -framework Cocoa -framework WebKit -framework Carbon \
   "$PLUGIN_DIR/src/dino-popup.swift" \
   -o "$PLUGIN_DIR/bin/dino-popup"
 

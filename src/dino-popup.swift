@@ -1,6 +1,20 @@
 import Cocoa
 import WebKit
+import Carbon.HIToolbox
 import Darwin
+
+private weak var globalDinoApp: DinoPopupApp?
+
+private func dinoHotKeyHandler(
+    nextHandler: EventHandlerCallRef?,
+    event: EventRef?,
+    userData: UnsafeMutableRawPointer?
+) -> OSStatus {
+    DispatchQueue.main.async {
+        globalDinoApp?.togglePopupManually()
+    }
+    return noErr
+}
 
 // MARK: - Data Models
 
@@ -65,15 +79,18 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
     var isPanelVisible = false
     var isClosingForDone = false
+    var isManualOpen = false
     var pausedForDecision = false
     var dismissedTurnStartedAt: Double = 0
     var previousApp: NSRunningApplication?
     var didActivateSelf = false
     var lockFd: Int32 = -1
+    var hotKeyRef: EventHotKeyRef?
 
     // Menu items we update dynamically
     var statusMenuItem: NSMenuItem!
     var highScoreMenuItem: NSMenuItem!
+    var togglePopupMenuItem: NSMenuItem!
     var autoPopupMenuItem: NSMenuItem!
     var soundMenuItem: NSMenuItem!
     var postureMenuItem: NSMenuItem!
@@ -113,10 +130,12 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         }
 
         NSApp.setActivationPolicy(.accessory)
+        globalDinoApp = self
         loadSettings(force: true)
         loadState(force: true)
         setupMenuBar()
         setupPanel()
+        registerGlobalHotKey()
 
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
             self?.tick()
@@ -124,7 +143,27 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         RunLoop.main.add(pollTimer!, forMode: .common)
     }
 
+    func registerGlobalHotKey() {
+        var eventType = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
+        InstallEventHandler(GetApplicationEventTarget(), dinoHotKeyHandler, 1, &eventType, nil, nil)
+        let hotKeyID = EventHotKeyID(signature: OSType(0x44494E4F), id: 1) // 'DINO'
+        RegisterEventHotKey(
+            UInt32(kVK_ANSI_D),
+            UInt32(controlKey | optionKey),
+            hotKeyID,
+            GetApplicationEventTarget(),
+            0,
+            &hotKeyRef
+        )
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if let hk = hotKeyRef {
+            UnregisterEventHotKey(hk)
+        }
         if lockFd >= 0 {
             flock(lockFd, LOCK_UN)
             close(lockFd)
@@ -166,9 +205,9 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
         menu.addItem(NSMenuItem.separator())
 
-        let testItem = NSMenuItem(title: "Test Floating Popup (10s)", action: #selector(triggerTestPopup), keyEquivalent: "t")
-        testItem.target = self
-        menu.addItem(testItem)
+        togglePopupMenuItem = NSMenuItem(title: "Show Popup (⌃⌥D)", action: #selector(togglePopupManually), keyEquivalent: "")
+        togglePopupMenuItem.target = self
+        menu.addItem(togglePopupMenuItem)
 
         autoPopupMenuItem = NSMenuItem(title: "Auto-Popup While Thinking", action: #selector(toggleAutoPopup), keyEquivalent: "")
         autoPopupMenuItem.target = self
@@ -231,6 +270,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             statusMenuItem?.title = "Status: Idle"
         }
         highScoreMenuItem?.title = "High Score: \(settings.highScore ?? 0)"
+        togglePopupMenuItem?.title = isPanelVisible ? "Hide Popup (⌃⌥D)" : "Show Popup (⌃⌥D)"
         autoPopupMenuItem?.state = (settings.popupEnabled ?? true) ? .on : .off
         soundMenuItem?.state = (settings.soundEnabled ?? true) ? .on : .off
         postureMenuItem?.state = (settings.postureReminder ?? true) ? .on : .off
@@ -243,11 +283,30 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         for (ms, item) in delayItems { item.state = (ms == delay) ? .on : .off }
     }
 
-    @objc func triggerTestPopup() {
+    @objc func togglePopupManually() {
+        if isPanelVisible && !isClosingForDone {
+            dismissedTurnStartedAt = currentState.turnStartedAt ?? 0
+            hidePopupImmediately(restoreFocus: true, preserveRun: false)
+            refreshMenuUI()
+            return
+        }
+
+        loadState(force: true)
         let nowMs = Date().timeIntervalSince1970 * 1000.0
-        currentState.testUntil = nowMs + 10_000
-        writeState(currentState)
-        showPopup(isTest: true)
+        let updatedAt = currentState.updatedAt ?? 0
+        let isThinking = (currentState.status == "thinking") && ((nowMs - updatedAt) <= 10 * 60 * 1000)
+
+        dismissedTurnStartedAt = 0
+        if isThinking {
+            // Re-join the active thinking turn so it still auto-closes when Antigravity finishes
+            isManualOpen = false
+            showPopup(isTest: false, resumed: false, forceFocus: true)
+        } else {
+            // Free Play mode when idle (stays open until Esc, ⌃⌥D, or click-away)
+            isManualOpen = true
+            showPopup(isTest: true, resumed: false, forceFocus: true)
+        }
+        refreshMenuUI()
     }
 
     @objc func toggleAutoPopup() {
@@ -507,8 +566,12 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
         if isThinking {
             guard settings.popupEnabled ?? true else {
-                if isPanelVisible { hidePopupImmediately(restoreFocus: false, preserveRun: false) }
+                if isPanelVisible && !isManualOpen { hidePopupImmediately(restoreFocus: false, preserveRun: false) }
                 return
+            }
+            // If user opened Free Play before a new turn started, hand off so it auto-closes when done
+            if isManualOpen && isPanelVisible {
+                isManualOpen = false
             }
             let turnStart = currentState.turnStartedAt ?? updatedAt
             if dismissedTurnStartedAt == turnStart && turnStart > 0 {
@@ -527,7 +590,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             }
         } else {
             pausedForDecision = false
-            if isPanelVisible && !isClosingForDone {
+            if isPanelVisible && !isClosingForDone && !isManualOpen {
                 closePopupForDone()
             }
         }
@@ -545,7 +608,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             || bundle.contains("vscode")
     }
 
-    func showPopup(isTest: Bool, resumed: Bool = false) {
+    func showPopup(isTest: Bool, resumed: Bool = false, forceFocus: Bool = false) {
         guard webViewLoaded else { return }
         isClosingForDone = false
         isPanelVisible = true
@@ -557,7 +620,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             previousApp = front
         }
 
-        let shouldFocus = isTest || isAntigravityFrontmost(previousApp)
+        let shouldFocus = forceFocus || isTest || isAntigravityFrontmost(previousApp)
         panel.alphaValue = 0.0
 
         if shouldFocus {
@@ -582,6 +645,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         let mode = settings.activeMode ?? "dino"
         let js = "window.__onPopupShow && window.__onPopupShow({turnStartedAt:\(turnStart),highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),postureReminder:\(posture ? "true" : "false"),mode:\"\(mode)\",isTest:\(isTest ? "true" : "false"),resumed:\(resumed ? "true" : "false")});"
         webView.evaluateJavaScript(js, completionHandler: nil)
+        refreshMenuUI()
     }
 
     func closePopupForDecision(reason: String) {
@@ -620,11 +684,13 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
 
     func hidePopupImmediately(restoreFocus: Bool, preserveRun: Bool = false) {
         isClosingForDone = false
+        isManualOpen = false
         isPanelVisible = false
         panel.level = .floating
         panel.orderOut(nil)
         panel.alphaValue = 1.0
         webView.evaluateJavaScript("window.__onPopupHide && window.__onPopupHide(\(preserveRun ? "true" : "false"));", completionHandler: nil)
+        refreshMenuUI()
 
         if restoreFocus && didActivateSelf {
             didActivateSelf = false
