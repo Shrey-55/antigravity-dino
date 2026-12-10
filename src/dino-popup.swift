@@ -577,9 +577,26 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             if dismissedTurnStartedAt == turnStart && turnStart > 0 {
                 return
             }
+
+            // If user starts typing after submitting the prompt (e.g. queuing a follow-up
+            // or typing in another tab), cancel the popup for this turn so we never interrupt.
+            if !isPanelVisible && !isClosingForDone && !pausedForDecision && turnStart > 0 {
+                let secsSinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+                let lastKeyMs = nowMs - (secsSinceKey * 1000.0)
+                if lastKeyMs > (turnStart + 350) {
+                    dismissedTurnStartedAt = turnStart
+                    return
+                }
+            }
+
             let delayMs = pausedForDecision ? 0.0 : Double(settings.popupDelayMs ?? 1500)
             if (nowMs - turnStart) >= delayMs {
                 if !isPanelVisible && !isClosingForDone {
+                    let secsSinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
+                    if !pausedForDecision && delayMs >= 1000 && secsSinceKey < 1.0 {
+                        dismissedTurnStartedAt = turnStart
+                        return
+                    }
                     let onlyOverAntigravity = settings.hideOnClickAway ?? true
                     if !onlyOverAntigravity || isAntigravityFrontmost(NSWorkspace.shared.frontmostApplication) {
                         let wasPaused = pausedForDecision
