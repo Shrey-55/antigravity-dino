@@ -404,6 +404,185 @@
     opacity: 1;
     transform: translate(-50%, 0);
   }
+
+  /* Chess Puzzles mode (560 x 364 expanded layout) */
+  .ch-wrap {
+    width: 100%;
+    height: 100%;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .ch-board-shell {
+    width: 304px;
+    height: 304px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+  }
+  .ch-board {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    grid-template-rows: repeat(8, 1fr);
+  }
+  .ch-sq {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .ch-sq.light { background: #ebecd0; }
+  .ch-sq.dark  { background: #739552; }
+  .ch-sq.last-move.light { background: #f5f682; }
+  .ch-sq.last-move.dark  { background: #b9ca43; }
+  .ch-sq.selected.light  { background: #f6f669; }
+  .ch-sq.selected.dark   { background: #baca2b; }
+  .ch-sq.hint-from { box-shadow: inset 0 0 0 3px #f59e0b; }
+  .ch-sq.hint-to   { box-shadow: inset 0 0 0 3px #22c55e; }
+  .ch-sq.wrong-flash { animation: chWrong 0.34s ease; }
+  @keyframes chWrong {
+    0%, 100% { box-shadow: none; }
+    35% { box-shadow: inset 0 0 0 40px rgba(239, 68, 68, 0.58); }
+  }
+  .ch-piece {
+    width: 88%;
+    height: 88%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .ch-piece svg { width: 100%; height: 100%; display: block; }
+  .ch-piece.w-piece {
+    color: #1f2937;
+    --p-fill: #ffffff;
+    --p-detail: #374151;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.28));
+  }
+  .ch-piece.b-piece {
+    color: #0f172a;
+    --p-fill: #1f2937;
+    --p-detail: #cbd5e1;
+    filter: drop-shadow(0 1px 1px rgba(0,0,0,0.28));
+  }
+  .ch-move-dot {
+    position: absolute;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+    z-index: 3;
+  }
+  .ch-cap-ring {
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    border: 3.5px solid rgba(0, 0, 0, 0.22);
+    pointer-events: none;
+    z-index: 3;
+  }
+  .ch-coord-rank, .ch-coord-file {
+    position: absolute;
+    font-size: 8.5px;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+    opacity: 0.72;
+  }
+  .ch-coord-rank { top: 2px; left: 2.5px; }
+  .ch-coord-file { bottom: 2px; right: 2.5px; }
+  .ch-sq.light .ch-coord-rank, .ch-sq.light .ch-coord-file { color: #739552; }
+  .ch-sq.dark  .ch-coord-rank, .ch-sq.dark  .ch-coord-file { color: #ebecd0; }
+
+  .ch-side {
+    flex: 1;
+    height: 304px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-width: 0;
+  }
+  .ch-top { display: flex; flex-direction: column; gap: 7px; }
+  .ch-turn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    align-self: flex-start;
+  }
+  .ch-swatch {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1px solid rgba(128,128,128,0.6);
+    flex-shrink: 0;
+  }
+  .ch-turn.white .ch-swatch { background: #ffffff; }
+  .ch-turn.black .ch-swatch { background: #111827; }
+  .ch-title {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .ch-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .ch-feedback {
+    font-size: 12.5px;
+    font-weight: 600;
+    min-height: 20px;
+  }
+  .ch-feedback.ok  { color: #4ade80; }
+  .ch-feedback.err { color: #f87171; }
+  .ch-bottom {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .ch-stats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .ch-source {
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .ch-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px;
+  }
+  .ch-act {
+    padding: 7px 8px;
+    font-size: 12px;
+  }
 </style>
 </head>
 <body>
@@ -417,6 +596,7 @@
 
       <div class="mode-bar" title="Press Tab to cycle modes">
         <button class="mode-btn active" data-mode="dino" title="Dino Runner (Tab)">🦖</button>
+        <button class="mode-btn" data-mode="chess" title="Chess.com Puzzles">♟️</button>
         <button class="mode-btn" data-mode="stroop" title="Color Clash — Stroop Reflex">🎨</button>
         <button class="mode-btn" data-mode="math" title="Quick Math / Dev Sprint">🔢</button>
         <button class="mode-btn" data-mode="fidget" title="Clicky Grid — Bubble Wrap">🫧</button>
@@ -431,6 +611,7 @@
 
     <div class="stage">
       <div id="pane-dino" class="pane active"><canvas id="dino-canvas"></canvas></div>
+      <div id="pane-chess" class="pane"></div>
       <div id="pane-stroop" class="pane"></div>
       <div id="pane-math" class="pane"></div>
       <div id="pane-fidget" class="pane"></div>
@@ -451,6 +632,7 @@
 
   <script src="./dino-engine.js"></script>
   <script src="./mini-modes.js"></script>
+  <script src="./chess-mode.js"></script>
   <script src="./popup.js"></script>
 </body>
 </html>

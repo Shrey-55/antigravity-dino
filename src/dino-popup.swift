@@ -34,9 +34,23 @@ struct DinoSettings: Codable {
     var soundEnabled: Bool?
     var postureReminder: Bool?
     var hideOnClickAway: Bool?
-    var activeMode: String?      // "dino" | "stroop" | "math" | "fidget" | "breathe"
+    var activeMode: String?      // "dino" | "chess" | "stroop" | "math" | "fidget" | "breathe"
+    var chessMaxMoves: Int?      // 0 = any; e.g. 2 = only 1-2 move puzzles
+    var chessTitleFilter: String? // "" = any; e.g. "mate", "fork", "pin"
     var highScore: Int?
     var totalGames: Int?
+}
+
+struct ChessPuzzleItem: Codable {
+    var title: String?
+    var url: String?
+    var fen: String?
+    var pgn: String?
+}
+
+struct ChessQueueStore: Codable {
+    var queue: [ChessPuzzleItem]
+    var seen: [String]
 }
 
 // MARK: - Floating Key-Capable Panel
@@ -52,6 +66,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     let dataDir: URL
     let stateURL: URL
     let settingsURL: URL
+    let chessQueueURL: URL
     let htmlURL: URL
     let lockURL: URL
 
@@ -61,6 +76,9 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     var webViewLoaded = false
 
     var pollTimer: Timer?
+    var chessFetchTimer: Timer?
+    var chessFetchInFlight = false
+    var chessStore = ChessQueueStore(queue: [], seen: [])
     var lastStateMtime: Date?
     var lastSettingsMtime: Date?
 
@@ -73,6 +91,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         postureReminder: true,
         hideOnClickAway: true,
         activeMode: "dino",
+        chessMaxMoves: 0,
+        chessTitleFilter: "",
         highScore: 0,
         totalGames: 0
     )
@@ -103,6 +123,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         self.dataDir = URL(fileURLWithPath: dataDirPath, isDirectory: true)
         self.stateURL = self.dataDir.appendingPathComponent("state.json")
         self.settingsURL = self.dataDir.appendingPathComponent("settings.json")
+        self.chessQueueURL = self.dataDir.appendingPathComponent("chess-queue.json")
         self.lockURL = self.dataDir.appendingPathComponent("popup.lock")
         super.init()
     }
@@ -133,6 +154,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         globalDinoApp = self
         loadSettings(force: true)
         loadState(force: true)
+        loadChessQueue()
         setupMenuBar()
         setupPanel()
         registerGlobalHotKey()
@@ -141,6 +163,13 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             self?.tick()
         }
         RunLoop.main.add(pollTimer!, forMode: .common)
+
+        // Politely prefetch Chess.com puzzles every 6s until local queue reaches 12
+        prefetchChessPuzzleIfNeeded()
+        chessFetchTimer = Timer.scheduledTimer(withTimeInterval: 6.5, repeats: true) { [weak self] _ in
+            self?.prefetchChessPuzzleIfNeeded()
+        }
+        RunLoop.main.add(chessFetchTimer!, forMode: .common)
     }
 
     func registerGlobalHotKey() {
@@ -399,10 +428,14 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         positionPanel()
     }
 
-    func positionPanel() {
+    func targetSizeForMode(_ mode: String?) -> NSSize {
+        return (mode == "chess") ? NSSize(width: 560, height: 364) : NSSize(width: 560, height: 236)
+    }
+
+    func positionPanel(animate: Bool = false) {
         let screen = NSScreen.main ?? NSScreen.screens.first
         guard let visible = screen?.visibleFrame else { return }
-        let size = panel.frame.size
+        let size = targetSizeForMode(settings.activeMode)
         let margin: CGFloat = 24
         let pos = settings.popupPosition ?? "bottom-right"
 
@@ -424,12 +457,16 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
                 y: visible.minY + margin
             )
         }
-        panel.setFrameOrigin(origin)
+        let targetFrame = NSRect(origin: origin, size: size)
+        if panel.frame.size != size || panel.frame.origin != origin {
+            panel.setFrame(targetFrame, display: true, animate: animate)
+        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         webViewLoaded = true
         pushSettingsToJS()
+        pushChessQueueToJS()
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -457,7 +494,20 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             if let mode = body["mode"] as? String {
                 settings.activeMode = mode
                 saveSettings()
+                positionPanel(animate: isPanelVisible)
+                if mode == "chess" {
+                    pushChessQueueToJS()
+                    prefetchChessPuzzleIfNeeded()
+                }
             }
+        case "requestChessPuzzles":
+            pushChessQueueToJS()
+            prefetchChessPuzzleIfNeeded()
+        case "consumeChessPuzzle":
+            let url = (body["url"] as? String) ?? ""
+            let fen = (body["fen"] as? String) ?? ""
+            consumeChessPuzzle(url: url, fen: fen)
+            prefetchChessPuzzleIfNeeded()
         case "dismiss":
             dismissedTurnStartedAt = currentState.turnStartedAt ?? 0
             if currentState.testUntil != nil {
@@ -510,6 +560,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             settings.postureReminder = decoded.postureReminder ?? settings.postureReminder ?? true
             settings.hideOnClickAway = decoded.hideOnClickAway ?? settings.hideOnClickAway ?? true
             settings.activeMode = decoded.activeMode ?? settings.activeMode ?? "dino"
+            settings.chessMaxMoves = decoded.chessMaxMoves ?? settings.chessMaxMoves ?? 0
+            settings.chessTitleFilter = decoded.chessTitleFilter ?? settings.chessTitleFilter ?? ""
             settings.highScore = max(decoded.highScore ?? 0, settings.highScore ?? 0)
             settings.totalGames = max(decoded.totalGames ?? 0, settings.totalGames ?? 0)
             refreshMenuUI()
@@ -723,6 +775,108 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         let mode = settings.activeMode ?? "dino"
         let js = "window.__applySettings && window.__applySettings({highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),postureReminder:\(posture ? "true" : "false"),mode:\"\(mode)\"});"
         webView.evaluateJavaScript(js, completionHandler: nil)
+    }
+
+    // MARK: - Chess.com Background Puzzle Queue
+
+    func loadChessQueue() {
+        if let data = try? Data(contentsOf: chessQueueURL),
+           let decoded = try? JSONDecoder().decode(ChessQueueStore.self, from: data) {
+            chessStore = decoded
+        }
+    }
+
+    func saveChessQueue() {
+        try? FileManager.default.createDirectory(at: dataDir, withIntermediateDirectories: true)
+        // Keep seen history bounded to last 500 puzzles
+        if chessStore.seen.count > 500 {
+            chessStore.seen = Array(chessStore.seen.suffix(500))
+        }
+        if let data = try? JSONEncoder().encode(chessStore) {
+            let tmp = dataDir.appendingPathComponent("chess-queue.json.tmp")
+            try? data.write(to: tmp)
+            _ = try? FileManager.default.replaceItemAt(chessQueueURL, withItemAt: tmp)
+        }
+    }
+
+    func countPlayerMoves(inPgn pgn: String) -> Int {
+        // Strip headers [..], comments {..}, variations (..), move numbers, results
+        var s = pgn.replacingOccurrences(of: "\\[[^\\]]*\\]", with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: "\\{[^}]*\\}", with: " ", options: .regularExpression)
+        for _ in 0..<4 {
+            let next = s.replacingOccurrences(of: "\\([^()]*\\)", with: " ", options: .regularExpression)
+            if next == s { break }
+            s = next
+        }
+        s = s.replacingOccurrences(of: "\\$\\d+", with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: "\\d+\\.+", with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: "\\b(1-0|0-1|1/2-1/2)\\b", with: " ", options: .regularExpression)
+        s = s.replacingOccurrences(of: "\\*", with: " ", options: .regularExpression)
+        let tokens = s.split(whereSeparator: { $0.isWhitespace }).filter { $0.count >= 2 }
+        return (tokens.count + 1) / 2
+    }
+
+    func puzzleMatchesFilter(_ item: ChessPuzzleItem) -> Bool {
+        let maxMoves = settings.chessMaxMoves ?? 0
+        if maxMoves > 0, let pgn = item.pgn {
+            let moves = countPlayerMoves(inPgn: pgn)
+            if moves == 0 || moves > maxMoves { return false }
+        }
+        let kw = (settings.chessTitleFilter ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !kw.isEmpty {
+            let title = (item.title ?? "").lowercased()
+            if !title.contains(kw) { return false }
+        }
+        return true
+    }
+
+    func prefetchChessPuzzleIfNeeded() {
+        if chessFetchInFlight || chessStore.queue.count >= 12 { return }
+        guard let url = URL(string: "https://api.chess.com/pub/puzzle/random") else { return }
+
+        chessFetchInFlight = true
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        req.setValue("AntigravityDino/1.2 (https://github.com/Shrey-55/antigravity-dino)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, _ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.chessFetchInFlight = false
+                guard let data = data,
+                      let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      let item = try? JSONDecoder().decode(ChessPuzzleItem.self, from: data),
+                      let fen = item.fen, !fen.isEmpty,
+                      let pgn = item.pgn, !pgn.isEmpty else { return }
+
+                let key = item.url ?? fen
+                if self.chessStore.seen.contains(key) || self.chessStore.queue.contains(where: { ($0.url ?? $0.fen) == key }) {
+                    return
+                }
+                if !self.puzzleMatchesFilter(item) {
+                    return
+                }
+                self.chessStore.queue.append(item)
+                self.saveChessQueue()
+                self.pushChessQueueToJS()
+            }
+        }.resume()
+    }
+
+    func consumeChessPuzzle(url: String, fen: String) {
+        let key = !url.isEmpty ? url : fen
+        if !key.isEmpty && !chessStore.seen.contains(key) {
+            chessStore.seen.append(key)
+        }
+        chessStore.queue.removeAll { ($0.url ?? $0.fen) == key || $0.fen == fen }
+        saveChessQueue()
+    }
+
+    func pushChessQueueToJS() {
+        guard webViewLoaded else { return }
+        let filtered = chessStore.queue.filter { puzzleMatchesFilter($0) }
+        guard !filtered.isEmpty, let data = try? JSONEncoder().encode(filtered),
+              let json = String(data: data, encoding: .utf8) else { return }
+        webView.evaluateJavaScript("window.__enqueueChessPuzzles && window.__enqueueChessPuzzles(\(json));", completionHandler: nil)
     }
 }
 

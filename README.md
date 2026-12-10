@@ -8,9 +8,10 @@ Built for fidgety & ADHD brains: zero npm, zero sunk-cost progression, keyboard-
 
 ---
 
-## ✨ 5 Minimalist Modes (`Tab` to Cycle)
+## ✨ 6 Minimalist Modes (`Tab` to Cycle)
 
 - **🦖 Dino Runner** — Calmer, steady-palette Chrome Dino (no jarring color flashes, smooth speed ramp, persistent high score).
+- **♟️ Chess.com Puzzles** — Back-to-back tactical puzzles prefetched live from Chess.com's public API (with auto-resizing board, legal move indicators, `H` for hint, `N` for next, and optional `chessMaxMoves` / `chessTitleFilter` settings).
 - **🎨 Color Clash (Stroop Reflex)** — Tap the *ink color*, not the word (`1–4` or `R/B/G/Y`). Great for attention switching.
 - **🔢 Quick Math / Dev Sprint** — Snappy mental math or **Dev Mode** (`2^n`, hex `0x1F`, binary `0b10110`) — type the actual number directly (auto-advances when right!).
 - **🫧 Clicky Grid** — Tactile bubble-wrap / mechanical-switch board. Press *any key* or drag to pop — zero rules, zero score, keeps hands busy while your brain stays on your task.
@@ -45,8 +46,9 @@ Works globally across **all projects and workspaces** with no restart required.
 | Key / Action | Effect |
 | :--- | :--- |
 | `⌃⌥D` *(Ctrl+Option+D)* | Summon / toggle the popup anytime (even after clicking away) |
-| `Tab` / `Shift+Tab` | Cycle between the 5 modes |
+| `Tab` / `Shift+Tab` | Cycle between the 6 modes |
 | `Space` / `↑` / `↓` | Dino jump / duck · Breathe hold |
+| Click / `H` / `N` | Move pieces, Hint, Next puzzle in Chess mode |
 | `1–4` / `R,B,G,Y` | Answer in Color Clash |
 | `0–9` / `Backspace` / `Enter` | Type answer directly in Quick Math |
 | Any key / Drag | Pop bubbles in Clicky Grid |

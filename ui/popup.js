@@ -1,5 +1,5 @@
 (function () {
-  const { DinoGame, StroopMode, MathMode, FidgetMode, BreatheMode } = window.AntigravityDino;
+  const { DinoGame, StroopMode, MathMode, FidgetMode, BreatheMode, ChessMode } = window.AntigravityDino;
 
   const canvas = document.getElementById('dino-canvas');
   const statusDot = document.getElementById('status-dot');
@@ -14,13 +14,14 @@
   const modeBtns = Array.from(document.querySelectorAll('.mode-btn'));
   const panes = {
     dino: document.getElementById('pane-dino'),
+    chess: document.getElementById('pane-chess'),
     stroop: document.getElementById('pane-stroop'),
     math: document.getElementById('pane-math'),
     fidget: document.getElementById('pane-fidget'),
     breathe: document.getElementById('pane-breathe'),
   };
 
-  const MODE_ORDER = ['dino', 'stroop', 'math', 'fidget', 'breathe'];
+  const MODE_ORDER = ['dino', 'chess', 'stroop', 'math', 'fidget', 'breathe'];
   let activeMode = 'dino';
   let turnStartedAt = Date.now();
   let isDone = false;
@@ -71,8 +72,11 @@
     },
   });
 
+  const chess = new ChessMode(panes.chess, getSound, postNative);
+
   const controllers = {
     dino,
+    chess,
     stroop: new StroopMode(panes.stroop, getSound),
     math: new MathMode(panes.math, getSound),
     fidget: new FidgetMode(panes.fidget, getSound),
@@ -111,7 +115,11 @@
     soundBtn.blur();
     soundEnabled = !soundEnabled;
     dino.setSoundEnabled(soundEnabled);
-    updateSoundIcon();
+    window.__enqueueChessPuzzles = (puzzles) => {
+    chess.enqueuePuzzles(puzzles);
+  };
+
+  updateSoundIcon();
     postNative({ type: 'toggleSound', enabled: soundEnabled });
   });
 
@@ -170,7 +178,11 @@
     if (typeof payload.soundEnabled === 'boolean') {
       soundEnabled = payload.soundEnabled;
       dino.setSoundEnabled(soundEnabled);
-      updateSoundIcon();
+      window.__enqueueChessPuzzles = (puzzles) => {
+    chess.enqueuePuzzles(puzzles);
+  };
+
+  updateSoundIcon();
     }
     if (typeof payload.postureReminder === 'boolean') {
       postureReminder = payload.postureReminder;
@@ -246,7 +258,11 @@
     if (typeof payload.soundEnabled === 'boolean') {
       soundEnabled = payload.soundEnabled;
       dino.setSoundEnabled(soundEnabled);
-      updateSoundIcon();
+      window.__enqueueChessPuzzles = (puzzles) => {
+    chess.enqueuePuzzles(puzzles);
+  };
+
+  updateSoundIcon();
     }
     if (typeof payload.postureReminder === 'boolean') {
       postureReminder = payload.postureReminder;
@@ -254,6 +270,10 @@
     if (payload.mode && MODE_ORDER.includes(payload.mode)) {
       setMode(payload.mode, false);
     }
+  };
+
+  window.__enqueueChessPuzzles = (puzzles) => {
+    chess.enqueuePuzzles(puzzles);
   };
 
   updateSoundIcon();
