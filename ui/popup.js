@@ -115,11 +115,7 @@
     soundBtn.blur();
     soundEnabled = !soundEnabled;
     dino.setSoundEnabled(soundEnabled);
-    window.__enqueueChessPuzzles = (puzzles) => {
-    chess.enqueuePuzzles(puzzles);
-  };
-
-  updateSoundIcon();
+    updateSoundIcon();
     postNative({ type: 'toggleSound', enabled: soundEnabled });
   });
 
@@ -133,6 +129,10 @@
     if (isHidden) return;
     if (e.code === 'Escape') {
       e.preventDefault();
+      if (activeMode === 'chess' && chess.drawerEl && chess.drawerEl.classList.contains('open')) {
+        chess.drawerEl.classList.remove('open');
+        return;
+      }
       dino.commitScoreIfNeeded();
       postNative({ type: 'dismiss' });
       return;
@@ -178,14 +178,13 @@
     if (typeof payload.soundEnabled === 'boolean') {
       soundEnabled = payload.soundEnabled;
       dino.setSoundEnabled(soundEnabled);
-      window.__enqueueChessPuzzles = (puzzles) => {
-    chess.enqueuePuzzles(puzzles);
-  };
-
-  updateSoundIcon();
+      updateSoundIcon();
     }
     if (typeof payload.postureReminder === 'boolean') {
       postureReminder = payload.postureReminder;
+    }
+    if (Array.isArray(payload.chessThemes) || typeof payload.chessEloRange === 'string') {
+      chess.applyFilterSettings(payload.chessThemes, payload.chessEloRange);
     }
     if (payload.mode && MODE_ORDER.includes(payload.mode)) {
       activeMode = payload.mode;
@@ -258,22 +257,21 @@
     if (typeof payload.soundEnabled === 'boolean') {
       soundEnabled = payload.soundEnabled;
       dino.setSoundEnabled(soundEnabled);
-      window.__enqueueChessPuzzles = (puzzles) => {
-    chess.enqueuePuzzles(puzzles);
-  };
-
-  updateSoundIcon();
+      updateSoundIcon();
     }
     if (typeof payload.postureReminder === 'boolean') {
       postureReminder = payload.postureReminder;
+    }
+    if (Array.isArray(payload.chessThemes) || typeof payload.chessEloRange === 'string') {
+      chess.applyFilterSettings(payload.chessThemes, payload.chessEloRange);
     }
     if (payload.mode && MODE_ORDER.includes(payload.mode)) {
       setMode(payload.mode, false);
     }
   };
 
-  window.__enqueueChessPuzzles = (puzzles) => {
-    chess.enqueuePuzzles(puzzles);
+  window.__enqueueChessPuzzles = (puzzles, replace = false) => {
+    chess.enqueuePuzzles(puzzles, replace);
   };
 
   updateSoundIcon();

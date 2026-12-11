@@ -1,7 +1,7 @@
-// Zero-dependency interactive Chess Puzzle mode (Chess.com API queue + offline fallback).
-// Full legal move generator + SAN/PGN resolver + crisp inline SVG Staunton pieces.
+// Zero-dependency interactive Chess Puzzle mode.
+// Supports Lichess themed/rated UCI puzzles (Back Rank, Fork, Pin, Skewer, Mate in 1/2)
+// AND Chess.com Daily SAN/PGN puzzles, with a hidden filter drawer behind a ⚙ button.
 (function () {
-  // Crisp, clean Staunton-inspired SVG glyphs (white = #fff with dark stroke, black = #1e293b with light trim)
   const PIECE_SVG = {
     K: '<svg viewBox="0 0 45 45"><g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="M22.5 11.63V6M20 8h5" stroke="currentColor"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="var(--p-fill)" stroke="currentColor"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="var(--p-fill)" stroke="currentColor"/><path d="M11.5 30c5.5-3 15.5-3 21 0M11.5 33.5c5.5-3 15.5-3 21 0M11.5 37c5.5-3 15.5-3 21 0" stroke="var(--p-detail)"/></g></svg>',
     Q: '<svg viewBox="0 0 45 45"><g fill="var(--p-fill)" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.6"/><circle cx="14" cy="9" r="2.6"/><circle cx="22.5" cy="8" r="2.6"/><circle cx="31" cy="9" r="2.6"/><circle cx="39" cy="12" r="2.6"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none" stroke="var(--p-detail)"/></g></svg>',
@@ -11,79 +11,71 @@
     P: '<svg viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="var(--p-fill)" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
   };
 
-  // Instant built-in tactical puzzles (used only while first Chess.com fetch warms up or offline)
+  const THEME_OPTIONS = [
+    { id: 'backRankMate', label: 'Back Rank' },
+    { id: 'fork', label: 'Fork' },
+    { id: 'pin', label: 'Pin' },
+    { id: 'skewer', label: 'Skewer' },
+    { id: 'mateIn1', label: 'Mate in 1' },
+    { id: 'mateIn2', label: 'Mate in 2' },
+    { id: 'chesscom', label: 'Chess.com' },
+  ];
+
+  // Instant built-in Back Rank & Fork puzzles (used only for ~250ms while live queue warms up or offline)
   const FALLBACK_PUZZLES = [
     {
       title: 'Back Rank Mate',
+      themes: ['backRankMate'],
       fen: '6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1',
       pgn: '1. Rd8#',
       source: 'Built-in',
     },
     {
-      title: 'Smothered Mate',
-      fen: '6rk/5Npp/8/8/8/8/5PPP/6K1 w - - 0 1',
-      pgn: '1. Nh6#',
-      source: 'Built-in',
-    },
-    {
       title: 'Royal Fork',
+      themes: ['fork'],
       fen: '4k3/8/3q4/8/4N3/8/8/4K3 w - - 0 1',
       pgn: '1. Nxd6+',
       source: 'Built-in',
     },
     {
-      title: 'Arabian Mate',
-      fen: '7k/5N2/8/8/8/8/6R1/6K1 w - - 0 1',
-      pgn: '1. Rg8#',
-      source: 'Built-in',
-    },
-    {
-      title: 'Queen Sacrifice Mate',
+      title: 'Back Rank Deflection',
+      themes: ['backRankMate'],
       fen: 'r4rk1/ppp2ppp/8/8/8/5Q2/PPP2PPP/3R2K1 w - - 0 1',
       pgn: '1. Qxf7+ Rxf7 2. Rd8+ Rf8 3. Rxf8#',
       source: 'Built-in',
     },
     {
-      title: 'Anastasia’s Mate',
-      fen: '5r1k/4N1pp/8/8/8/8/5PPP/4R1K1 w - - 0 1',
-      pgn: '1. Ng6+ hxg6 2. Re3 Rf5 3. Rh3+ Rh5 4. Rxh5+ gxh5',
-      source: 'Built-in',
-    },
-    {
-      title: 'Boden’s Mate',
-      fen: '2kr4/ppp5/2n5/8/8/8/PPP2B2/2K2B2 w - - 0 1',
-      pgn: '1. Ba6#',
-      source: 'Built-in',
-    },
-    {
-      title: 'Mate in 2',
-      fen: 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4',
-      pgn: '1. Qxf7#',
+      title: 'Knight Family Fork',
+      themes: ['fork'],
+      fen: 'r3k3/8/8/3N4/8/8/8/4K3 w - - 0 1',
+      pgn: '1. Nc7+',
       source: 'Built-in',
     },
     {
       title: 'Black Back Rank',
+      themes: ['backRankMate'],
       fen: '3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1',
       pgn: '1... Rd1#',
       source: 'Built-in',
     },
     {
-      title: 'Rook & Queen Mate',
-      fen: '6k1/5ppp/8/8/8/6Q1/5PPP/4R1K1 w - - 0 1',
-      pgn: '1. Re8#',
+      title: 'Queen & Rook Fork',
+      themes: ['fork'],
+      fen: '6k1/5ppp/8/8/3Q4/8/5PPP/r5K1 w - - 0 1',
+      pgn: '1. Qxa1',
       source: 'Built-in',
     },
   ];
 
   // -------------------------------------------------------------------------
-  // Lightweight Full Chess Position + Legal Move Generator + SAN Parser
+  // Lightweight Full Chess Position + Legal Move Generator + SAN & UCI Parser
   // -------------------------------------------------------------------------
   class ChessPos {
     constructor(fen) {
       this.board = Array.from({ length: 8 }, () => Array(8).fill(null));
       this.turn = 'w';
       this.castling = '';
-      this.ep = null; // [r, c] or null
+      this.ep = null;
       if (fen) this.loadFEN(fen);
     }
 
@@ -144,21 +136,17 @@
     }
 
     isSquareAttacked(tr, tc, byColor) {
-      // Pawns
       const pawnDir = byColor === 'w' ? 1 : -1;
       const pawnPiece = byColor === 'w' ? 'P' : 'p';
       for (const dc of [-1, 1]) {
-        const pr = tr + pawnDir;
-        const pc = tc + dc;
+        const pr = tr + pawnDir, pc = tc + dc;
         if (this.inBounds(pr, pc) && this.board[pr][pc] === pawnPiece) return true;
       }
-      // Knights
       const knightPiece = byColor === 'w' ? 'N' : 'n';
       for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]]) {
         const r = tr + dr, c = tc + dc;
         if (this.inBounds(r, c) && this.board[r][c] === knightPiece) return true;
       }
-      // King
       const kingPiece = byColor === 'w' ? 'K' : 'k';
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
@@ -167,7 +155,6 @@
           if (this.inBounds(r, c) && this.board[r][c] === kingPiece) return true;
         }
       }
-      // Rooks / Queens (orthogonal)
       const rPiece = byColor === 'w' ? 'R' : 'r';
       const qPiece = byColor === 'w' ? 'Q' : 'q';
       for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
@@ -181,7 +168,6 @@
           r += dr; c += dc;
         }
       }
-      // Bishops / Queens (diagonal)
       const bPiece = byColor === 'w' ? 'B' : 'b';
       for (const [dr, dc] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
         let r = tr + dr, c = tc + dc;
@@ -213,12 +199,10 @@
 
       next.board[fr][fc] = null;
 
-      // En passant capture
       if (type === 'P' && next.ep && tr === next.ep[0] && tc === next.ep[1] && fc !== tc && !next.board[tr][tc]) {
         next.board[fr][tc] = null;
       }
 
-      // Castling rook move
       if (type === 'K' && Math.abs(tc - fc) === 2) {
         if (tc === 6) {
           next.board[fr][5] = next.board[fr][7];
@@ -229,7 +213,6 @@
         }
       }
 
-      // Promotion
       if (type === 'P' && (tr === 0 || tr === 7)) {
         const promoType = (m.promo || 'Q').toUpperCase();
         next.board[tr][tc] = color === 'w' ? promoType : promoType.toLowerCase();
@@ -237,18 +220,14 @@
         next.board[tr][tc] = piece;
       }
 
-      // Update en passant square
       if (type === 'P' && Math.abs(tr - fr) === 2) {
         next.ep = [(fr + tr) / 2, fc];
       } else {
         next.ep = null;
       }
 
-      // Update castling rights
       let c = next.castling;
-      if (type === 'K') {
-        c = color === 'w' ? c.replace(/[KQ]/g, '') : c.replace(/[kq]/g, '');
-      }
+      if (type === 'K') c = color === 'w' ? c.replace(/[KQ]/g, '') : c.replace(/[kq]/g, '');
       if ((fr === 7 && fc === 7) || (tr === 7 && tc === 7)) c = c.replace('K', '');
       if ((fr === 7 && fc === 0) || (tr === 7 && tc === 0)) c = c.replace('Q', '');
       if ((fr === 0 && fc === 7) || (tr === 0 && tc === 7)) c = c.replace('k', '');
@@ -287,29 +266,23 @@
                 push(r, c, tr, tc, null);
               }
             };
-            // Forward 1 & 2
             if (this.inBounds(r + dir, c) && !this.board[r + dir][c]) {
               addPawn(r + dir, c);
               if (r === startRow && !this.board[r + 2 * dir][c]) {
                 push(r, c, r + 2 * dir, c, null);
               }
             }
-            // Captures & en passant
             for (const dc of [-1, 1]) {
               const tr = r + dir, tc = c + dc;
               if (!this.inBounds(tr, tc)) continue;
               const target = this.board[tr][tc];
-              if (target && ChessPos.colorOf(target) === opp) {
-                addPawn(tr, tc);
-              } else if (this.ep && this.ep[0] === tr && this.ep[1] === tc) {
-                push(r, c, tr, tc, null);
-              }
+              if (target && ChessPos.colorOf(target) === opp) addPawn(tr, tc);
+              else if (this.ep && this.ep[0] === tr && this.ep[1] === tc) push(r, c, tr, tc, null);
             }
           } else if (type === 'N') {
             for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]]) {
               const tr = r + dr, tc = c + dc;
-              if (!this.inBounds(tr, tc)) continue;
-              if (ChessPos.colorOf(this.board[tr][tc]) !== color) push(r, c, tr, tc);
+              if (this.inBounds(tr, tc) && ChessPos.colorOf(this.board[tr][tc]) !== color) push(r, c, tr, tc);
             }
           } else if (type === 'B' || type === 'R' || type === 'Q') {
             const dirs = [];
@@ -333,11 +306,9 @@
               for (let dc = -1; dc <= 1; dc++) {
                 if (!dr && !dc) continue;
                 const tr = r + dr, tc = c + dc;
-                if (!this.inBounds(tr, tc)) continue;
-                if (ChessPos.colorOf(this.board[tr][tc]) !== color) push(r, c, tr, tc);
+                if (this.inBounds(tr, tc) && ChessPos.colorOf(this.board[tr][tc]) !== color) push(r, c, tr, tc);
               }
             }
-            // Castling
             const homeRow = color === 'w' ? 7 : 0;
             if (r === homeRow && c === 4 && !this.inCheck(color)) {
               const kRight = color === 'w' ? 'K' : 'k';
@@ -361,6 +332,27 @@
 
     isCheckmate() {
       return this.inCheck(this.turn) && this.legalMoves().length === 0;
+    }
+
+    resolveUCI(uci) {
+      const s = uci.trim();
+      if (s.length < 4) return null;
+      const fc = s.charCodeAt(0) - 97;
+      const fr = 8 - Number(s[1]);
+      const tc = s.charCodeAt(2) - 97;
+      const tr = 8 - Number(s[3]);
+      const promo = s.length >= 5 ? s[4].toUpperCase() : null;
+      if (!this.inBounds(fr, fc) || !this.inBounds(tr, tc)) return null;
+      return (
+        this.legalMoves().find(
+          (m) =>
+            m.from[0] === fr &&
+            m.from[1] === fc &&
+            m.to[0] === tr &&
+            m.to[1] === tc &&
+            (!promo || m.promo === promo),
+        ) || null
+      );
     }
 
     resolveSAN(rawSan) {
@@ -421,33 +413,63 @@
 
   function extractPgnMoves(pgn) {
     if (!pgn) return [];
-    // Strip PGN header tags
     let body = pgn.replace(/\[[^\]]*\]/g, ' ');
-    // Strip {comments}
     body = body.replace(/\{[^}]*\}/g, ' ');
-    // Strip nested (variations)
     let prev;
     do {
       prev = body;
       body = body.replace(/\([^()]*\)/g, ' ');
     } while (body !== prev);
-    // Strip NAGs ($1, $2), move numbers (1., 1...), result tokens
     body = body.replace(/\$\d+/g, ' ');
     body = body.replace(/\d+\.+/g, ' ');
     body = body.replace(/\b(1-0|0-1|1\/2-1\/2|\*)\b/g, ' ');
-    return body
-      .trim()
-      .split(/\s+/)
-      .filter((tok) => tok.length >= 2);
+    return body.trim().split(/\s+/).filter((tok) => tok.length >= 2);
   }
 
   function parsePuzzle(raw) {
-    if (!raw || !raw.fen || !raw.pgn) return null;
+    if (!raw || !raw.fen) return null;
+
+    // 1. Lichess UCI format (raw.uciMoves = "f3e1 e8e1 ...")
+    // Move 0 is the opponent's setup move applied to raw.fen before the player's turn!
+    if (raw.uciMoves) {
+      const tokens = raw.uciMoves.trim().split(/\s+/).filter((t) => t.length >= 4);
+      if (tokens.length < 2) return null;
+      let cur = new ChessPos(raw.fen);
+      const setupMove = cur.resolveUCI(tokens[0]);
+      if (!setupMove) return null;
+      cur = cur.applyMove(setupMove);
+      const startPos = cur.clone();
+
+      const moves = [];
+      for (let i = 1; i < tokens.length; i++) {
+        const m = cur.resolveUCI(tokens[i]);
+        if (!m) break;
+        moves.push({ ...m, uci: tokens[i] });
+        cur = cur.applyMove(m);
+      }
+      if (moves.length === 0) return null;
+      return {
+        id: raw.url || raw.fen,
+        title: raw.title || 'Tactical Puzzle',
+        url: raw.url || '',
+        source: raw.rating ? `ELO ${raw.rating}` : (raw.source || 'Lichess'),
+        rating: raw.rating || 0,
+        themes: raw.themes || [],
+        fen: raw.fen,
+        startPos,
+        setupMove,
+        playerColor: startPos.turn,
+        moves,
+      };
+    }
+
+    // 2. Chess.com / Built-in SAN PGN format
+    if (!raw.pgn) return null;
     const sanList = extractPgnMoves(raw.pgn);
     if (sanList.length === 0) return null;
-    const pos = new ChessPos(raw.fen);
+    const startPos = new ChessPos(raw.fen);
     const moves = [];
-    let cur = pos;
+    let cur = startPos;
     for (const san of sanList) {
       const m = cur.resolveSAN(san);
       if (!m) break;
@@ -456,11 +478,16 @@
     }
     if (moves.length === 0) return null;
     return {
+      id: raw.url || raw.fen,
       title: raw.title || 'Tactical Puzzle',
       url: raw.url || '',
       source: raw.source || (raw.url && raw.url.includes('chess.com') ? 'Chess.com' : 'Built-in'),
+      rating: raw.rating || 0,
+      themes: raw.themes || [],
       fen: raw.fen,
-      playerColor: pos.turn,
+      startPos,
+      setupMove: null,
+      playerColor: startPos.turn,
       moves,
     };
   }
@@ -519,8 +546,7 @@
       solved() {
         const c = ensure();
         if (!c) return;
-        const notes = [523.25, 659.25, 783.99];
-        notes.forEach((freq, idx) => {
+        [523.25, 659.25, 783.99].forEach((freq, idx) => {
           try {
             const now = c.currentTime + idx * 0.07;
             const osc = c.createOscillator();
@@ -540,7 +566,7 @@
   }
 
   // -------------------------------------------------------------------------
-  // Interactive Chess Mode UI
+  // Interactive Chess Mode UI (with hidden ⚙ Filter Drawer)
   // -------------------------------------------------------------------------
   class ChessMode {
     constructor(root, getSoundEnabled, postNative) {
@@ -550,14 +576,18 @@
       this.active = false;
       this.frozen = false;
 
+      // Default filter: Back Rank + Fork only
+      this.selectedThemes = ['backRankMate', 'fork'];
+      this.eloRange = 'any';
+
       this.queue = [];
       this.fallbackIdx = 0;
       this.solvedCount = 0;
       this.puzzle = null;
       this.pos = null;
       this.moveIdx = 0;
-      this.selected = null; // [r, c]
-      this.lastMove = null; // { from, to }
+      this.selected = null;
+      this.lastMove = null;
       this.hintLevel = 0;
       this.busy = false;
       this.solvedState = false;
@@ -570,7 +600,10 @@
           </div>
           <div class="ch-side">
             <div class="ch-top">
-              <div class="ch-turn" id="ch-turn"><span class="ch-swatch"></span><span id="ch-turn-txt">White to move</span></div>
+              <div class="ch-turn-row">
+                <div class="ch-turn" id="ch-turn"><span class="ch-swatch"></span><span id="ch-turn-txt">White to move</span></div>
+                <button class="icon-btn ch-filter-btn" id="ch-filter-btn" title="Puzzle Filters (Themes & ELO)">⚙</button>
+              </div>
               <div class="ch-title" id="ch-title">Loading puzzle…</div>
               <div class="ch-sub" id="ch-sub"></div>
             </div>
@@ -578,12 +611,31 @@
             <div class="ch-bottom">
               <div class="ch-stats">
                 <span id="ch-streak">Solved 0</span>
-                <span id="ch-source" class="ch-source">Chess.com</span>
+                <span id="ch-source" class="ch-source">Lichess</span>
               </div>
               <div class="ch-actions">
                 <button class="mm-btn ch-act" id="ch-hint" title="Highlight piece / destination (H)">💡 Hint</button>
                 <button class="mm-btn ch-act" id="ch-next" title="Next puzzle (N)">Next ⏭</button>
               </div>
+            </div>
+
+            <div class="ch-drawer" id="ch-drawer">
+              <div class="ch-drawer-head">
+                <span>Puzzle Filters</span>
+                <button class="icon-btn" id="ch-drawer-close" title="Close">✕</button>
+              </div>
+              <div class="ch-theme-list" id="ch-theme-list"></div>
+              <div class="ch-elo-row">
+                <label for="ch-elo-select">ELO</label>
+                <select id="ch-elo-select">
+                  <option value="any">Any ELO</option>
+                  <option value="0-1100">Easy (&lt; 1100)</option>
+                  <option value="1100-1500">Medium (1100–1500)</option>
+                  <option value="1500-2000">Hard (1500–2000)</option>
+                  <option value="2000-3500">Master (2000+)</option>
+                </select>
+              </div>
+              <button class="mm-btn ch-apply-btn" id="ch-apply-btn">Apply Filters</button>
             </div>
           </div>
         </div>
@@ -599,6 +651,14 @@
       this.sourceEl = this.root.querySelector('#ch-source');
       this.hintBtn = this.root.querySelector('#ch-hint');
       this.nextBtn = this.root.querySelector('#ch-next');
+      this.filterBtn = this.root.querySelector('#ch-filter-btn');
+      this.drawerEl = this.root.querySelector('#ch-drawer');
+      this.drawerCloseBtn = this.root.querySelector('#ch-drawer-close');
+      this.themeListEl = this.root.querySelector('#ch-theme-list');
+      this.eloSelect = this.root.querySelector('#ch-elo-select');
+      this.applyBtn = this.root.querySelector('#ch-apply-btn');
+
+      this._buildFilterChips();
 
       this.hintBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -610,23 +670,95 @@
         this.nextBtn.blur();
         this.loadNextPuzzle();
       });
+      this.filterBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.filterBtn.blur();
+        this.syncFilterDrawerUI();
+        this.drawerEl.classList.toggle('open');
+      });
+      this.drawerCloseBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.drawerEl.classList.remove('open');
+      });
+      this.applyBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.applyBtn.blur();
+        this._commitFiltersFromDrawer();
+      });
 
       this.loadNextPuzzle();
     }
 
-    // Called by Swift when a live Chess.com puzzle is delivered from the background prefetcher
-    enqueuePuzzles(rawList) {
+    _buildFilterChips() {
+      this.themeListEl.innerHTML = '';
+      this.themeChecks = {};
+      for (const opt of THEME_OPTIONS) {
+        const btn = document.createElement('button');
+        btn.className = 'ch-chip';
+        btn.dataset.theme = opt.id;
+        btn.textContent = opt.label;
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          btn.blur();
+          btn.classList.toggle('on');
+        });
+        this.themeListEl.appendChild(btn);
+        this.themeChecks[opt.id] = btn;
+      }
+      this.syncFilterDrawerUI();
+    }
+
+    syncFilterDrawerUI() {
+      for (const opt of THEME_OPTIONS) {
+        const el = this.themeChecks[opt.id];
+        if (el) el.classList.toggle('on', this.selectedThemes.includes(opt.id));
+      }
+      this.eloSelect.value = this.eloRange || 'any';
+    }
+
+    applyFilterSettings(themes, eloRange) {
+      if (Array.isArray(themes) && themes.length > 0) {
+        this.selectedThemes = themes.slice();
+      }
+      if (typeof eloRange === 'string' && eloRange) {
+        this.eloRange = eloRange;
+      }
+      this.syncFilterDrawerUI();
+    }
+
+    _commitFiltersFromDrawer() {
+      const picked = THEME_OPTIONS
+        .map((o) => o.id)
+        .filter((id) => this.themeChecks[id] && this.themeChecks[id].classList.contains('on'));
+      // Ensure at least one theme stays selected
+      this.selectedThemes = picked.length > 0 ? picked : ['backRankMate', 'fork'];
+      this.eloRange = this.eloSelect.value || 'any';
+      this.drawerEl.classList.remove('open');
+
+      // Flush old queue so next puzzle matches the new filter immediately
+      this.queue = [];
+      if (this.postNative) {
+        this.postNative({
+          type: 'setChessFilters',
+          themes: this.selectedThemes,
+          eloRange: this.eloRange,
+        });
+      }
+      this.loadNextPuzzle();
+    }
+
+    enqueuePuzzles(rawList, replace = false) {
       if (!Array.isArray(rawList)) return;
+      if (replace) this.queue = [];
       let added = false;
       for (const raw of rawList) {
         const parsed = parsePuzzle(raw);
         if (!parsed) continue;
-        if (this.puzzle && this.puzzle.fen === parsed.fen) continue;
-        if (this.queue.some((q) => q.fen === parsed.fen)) continue;
+        if (this.puzzle && this.puzzle.id === parsed.id) continue;
+        if (this.queue.some((q) => q.id === parsed.id)) continue;
         this.queue.push(parsed);
         added = true;
       }
-      // If we were showing a built-in fallback and haven't started moving yet, swap in a live Chess.com puzzle!
       if (added && this.puzzle && this.puzzle.source === 'Built-in' && this.moveIdx === 0 && !this.solvedState) {
         this.loadNextPuzzle();
       }
@@ -650,8 +782,11 @@
         next = this.queue.shift();
         if (this.postNative) this.postNative({ type: 'consumeChessPuzzle', url: next.url || '', fen: next.fen });
       } else {
-        // Fallback pack while Chess.com queue warms up
-        const raw = FALLBACK_PUZZLES[this.fallbackIdx % FALLBACK_PUZZLES.length];
+        const matchingFallbacks = FALLBACK_PUZZLES.filter((f) =>
+          f.themes.some((t) => this.selectedThemes.includes(t)),
+        );
+        const pool = matchingFallbacks.length > 0 ? matchingFallbacks : FALLBACK_PUZZLES;
+        const raw = pool[this.fallbackIdx % pool.length];
         this.fallbackIdx += 1;
         next = parsePuzzle(raw);
         if (this.postNative) this.postNative({ type: 'requestChessPuzzles' });
@@ -659,7 +794,8 @@
 
       if (!next) return;
       this.puzzle = next;
-      this.pos = new ChessPos(next.fen);
+      this.pos = next.startPos.clone();
+      this.lastMove = next.setupMove ? { from: next.setupMove.from, to: next.setupMove.to } : null;
       this.moveIdx = 0;
       this.updateSideInfo();
       this.renderBoard();
@@ -706,15 +842,9 @@
               sq.classList.add('last-move');
             }
           }
-          if (this.selected && this.selected[0] === r && this.selected[1] === c) {
-            sq.classList.add('selected');
-          }
-          if (expected && this.hintLevel >= 1 && expected.from[0] === r && expected.from[1] === c) {
-            sq.classList.add('hint-from');
-          }
-          if (expected && this.hintLevel >= 2 && expected.to[0] === r && expected.to[1] === c) {
-            sq.classList.add('hint-to');
-          }
+          if (this.selected && this.selected[0] === r && this.selected[1] === c) sq.classList.add('selected');
+          if (expected && this.hintLevel >= 1 && expected.from[0] === r && expected.from[1] === c) sq.classList.add('hint-from');
+          if (expected && this.hintLevel >= 2 && expected.to[0] === r && expected.to[1] === c) sq.classList.add('hint-to');
 
           const piece = this.pos.board[r][c];
           if (piece) {
@@ -726,14 +856,12 @@
             sq.appendChild(holder);
           }
 
-          // Legal move dot / capture ring
           if (legalFromSelected.some((m) => m.to[0] === r && m.to[1] === c)) {
             const dot = document.createElement('div');
             dot.className = piece ? 'ch-cap-ring' : 'ch-move-dot';
             sq.appendChild(dot);
           }
 
-          // Subtle edge coordinates
           if (vc === 0) {
             const rankLbl = document.createElement('span');
             rankLbl.className = 'ch-coord-rank';
@@ -758,6 +886,7 @@
 
     onSquareClick(r, c) {
       if (!this.active || this.frozen || this.busy || this.solvedState || !this.pos) return;
+      if (this.drawerEl.classList.contains('open')) return;
       const clickedPiece = this.pos.board[r][c];
       const clickedColor = ChessPos.colorOf(clickedPiece);
 
@@ -768,13 +897,11 @@
           this.renderBoard();
           return;
         }
-        // Check if clicking another own piece -> switch selection
         if (clickedColor === this.puzzle.playerColor) {
           this.selected = [r, c];
           this.renderBoard();
           return;
         }
-        // Attempt move from selected -> (r, c)
         this.tryPlayerMove(sr, sc, r, c);
         return;
       }
@@ -801,7 +928,6 @@
         expected.to[0] === tr &&
         expected.to[1] === tc;
 
-      // Also accept any legal alternate mate-in-1 on the final move!
       let chosenMove = legal.find((m) => !expected || !expected.promo || m.promo === expected.promo) || legal[0];
       if (!matched && this.moveIdx === this.puzzle.moves.length - 1) {
         const mateAlt = legal.find((m) => this.pos.applyMove(m).isCheckmate());
@@ -825,7 +951,6 @@
         return;
       }
 
-      // Good move!
       const isCapture = Boolean(this.pos.board[tr][tc]);
       this.pos = this.pos.applyMove(chosenMove);
       this.lastMove = { from: [fr, fc], to: [tr, tc] };
@@ -844,7 +969,6 @@
       this.updateSideInfo();
       this.renderBoard();
 
-      // Auto-play opponent reply
       this.busy = true;
       setTimeout(() => {
         if (!this.puzzle || this.moveIdx >= this.puzzle.moves.length) {
@@ -876,21 +1000,20 @@
       this.renderBoard();
       this.nextTimer = setTimeout(() => {
         this.loadNextPuzzle();
-      }, 950);
+      }, 900);
     }
 
     triggerHint() {
       if (!this.active || this.frozen || this.solvedState || this.busy) return;
       this.hintLevel = Math.min(2, this.hintLevel + 1);
       const expected = this.puzzle && this.puzzle.moves[this.moveIdx];
-      if (expected) {
-        this.selected = [expected.from[0], expected.from[1]];
-      }
+      if (expected) this.selected = [expected.from[0], expected.from[1]];
       this.renderBoard();
     }
 
     handleKeyDown(e) {
       if (!this.active || this.frozen) return false;
+      if (this.drawerEl.classList.contains('open')) return false;
       if (e.code === 'KeyH') {
         e.preventDefault();
         this.triggerHint();
@@ -908,7 +1031,8 @@
 
     setActive(on) {
       this.active = Boolean(on);
-      if (this.active && this.queue.length < 3 && this.postNative) {
+      if (!this.active) this.drawerEl.classList.remove('open');
+      if (this.active && this.queue.length < 4 && this.postNative) {
         this.postNative({ type: 'requestChessPuzzles' });
       }
     }

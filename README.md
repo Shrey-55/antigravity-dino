@@ -11,7 +11,7 @@ Built for fidgety & ADHD brains: zero npm, zero sunk-cost progression, keyboard-
 ## ✨ 6 Minimalist Modes (`Tab` to Cycle)
 
 - **🦖 Dino Runner** — Calmer, steady-palette Chrome Dino (no jarring color flashes, smooth speed ramp, persistent high score).
-- **♟️ Chess.com Puzzles** — Back-to-back tactical puzzles prefetched live from Chess.com's public API (with auto-resizing board, legal move indicators, `H` for hint, `N` for next, and optional `chessMaxMoves` / `chessTitleFilter` settings).
+- **♟️ Chess Puzzles** — Back-to-back tactical puzzles (filtered to **Back Rank** & **Fork** by default, with a hidden `⚙` filter button for themes like Pin, Skewer, Mate in 1/2, Chess.com, and ELO brackets). Auto-resizing board, legal move indicators, `H` for hint, `N` for next.
 - **🎨 Color Clash (Stroop Reflex)** — Tap the *ink color*, not the word (`1–4` or `R/B/G/Y`). Great for attention switching.
 - **🔢 Quick Math / Dev Sprint** — Snappy mental math or **Dev Mode** (`2^n`, hex `0x1F`, binary `0b10110`) — type the actual number directly (auto-advances when right!).
 - **🫧 Clicky Grid** — Tactile bubble-wrap / mechanical-switch board. Press *any key* or drag to pop — zero rules, zero score, keeps hands busy while your brain stays on your task.

@@ -35,8 +35,10 @@ struct DinoSettings: Codable {
     var postureReminder: Bool?
     var hideOnClickAway: Bool?
     var activeMode: String?      // "dino" | "chess" | "stroop" | "math" | "fidget" | "breathe"
-    var chessMaxMoves: Int?      // 0 = any; e.g. 2 = only 1-2 move puzzles
-    var chessTitleFilter: String? // "" = any; e.g. "mate", "fork", "pin"
+    var chessThemes: [String]?   // e.g. ["backRankMate", "fork"]
+    var chessEloRange: String?   // "any" | "0-1100" | "1100-1500" | "1500-2000" | "2000-3500"
+    var chessMaxMoves: Int?      // 0 = any; optional legacy cap
+    var chessTitleFilter: String? // "" = any; optional legacy keyword
     var highScore: Int?
     var totalGames: Int?
 }
@@ -46,6 +48,26 @@ struct ChessPuzzleItem: Codable {
     var url: String?
     var fen: String?
     var pgn: String?
+    var uciMoves: String?
+    var rating: Int?
+    var themes: [String]?
+    var source: String?
+}
+
+struct HFSearchResponse: Codable {
+    var rows: [HFRowWrapper]?
+}
+
+struct HFRowWrapper: Codable {
+    var row: HFPuzzleRow?
+}
+
+struct HFPuzzleRow: Codable {
+    var PuzzleId: String?
+    var FEN: String?
+    var Moves: String?
+    var Rating: Int?
+    var Themes: [String]?
 }
 
 struct ChessQueueStore: Codable {
@@ -78,6 +100,7 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     var pollTimer: Timer?
     var chessFetchTimer: Timer?
     var chessFetchInFlight = false
+    var chessThemeCursor = 0
     var chessStore = ChessQueueStore(queue: [], seen: [])
     var lastStateMtime: Date?
     var lastSettingsMtime: Date?
@@ -91,6 +114,8 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         postureReminder: true,
         hideOnClickAway: true,
         activeMode: "dino",
+        chessThemes: ["backRankMate", "fork"],
+        chessEloRange: "any",
         chessMaxMoves: 0,
         chessTitleFilter: "",
         highScore: 0,
@@ -503,6 +528,16 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         case "requestChessPuzzles":
             pushChessQueueToJS()
             prefetchChessPuzzleIfNeeded()
+        case "setChessFilters":
+            let rawThemes = (body["themes"] as? [String])?.filter { !$0.isEmpty } ?? []
+            let elo = (body["eloRange"] as? String) ?? "any"
+            settings.chessThemes = rawThemes.isEmpty ? ["backRankMate", "fork"] : rawThemes
+            settings.chessEloRange = elo.isEmpty ? "any" : elo
+            saveSettings()
+            chessStore.queue.removeAll { !puzzleMatchesFilter($0) }
+            saveChessQueue()
+            pushChessQueueToJS(replace: true)
+            prefetchChessPuzzleIfNeeded()
         case "consumeChessPuzzle":
             let url = (body["url"] as? String) ?? ""
             let fen = (body["fen"] as? String) ?? ""
@@ -560,6 +595,16 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
             settings.postureReminder = decoded.postureReminder ?? settings.postureReminder ?? true
             settings.hideOnClickAway = decoded.hideOnClickAway ?? settings.hideOnClickAway ?? true
             settings.activeMode = decoded.activeMode ?? settings.activeMode ?? "dino"
+            if let themes = decoded.chessThemes, !themes.isEmpty {
+                settings.chessThemes = themes
+            } else if settings.chessThemes == nil || settings.chessThemes!.isEmpty {
+                settings.chessThemes = ["backRankMate", "fork"]
+            }
+            if let elo = decoded.chessEloRange, !elo.isEmpty {
+                settings.chessEloRange = elo
+            } else if settings.chessEloRange == nil {
+                settings.chessEloRange = "any"
+            }
             settings.chessMaxMoves = decoded.chessMaxMoves ?? settings.chessMaxMoves ?? 0
             settings.chessTitleFilter = decoded.chessTitleFilter ?? settings.chessTitleFilter ?? ""
             settings.highScore = max(decoded.highScore ?? 0, settings.highScore ?? 0)
@@ -712,7 +757,9 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         let sound = settings.soundEnabled ?? true
         let posture = settings.postureReminder ?? true
         let mode = settings.activeMode ?? "dino"
-        let js = "window.__onPopupShow && window.__onPopupShow({turnStartedAt:\(turnStart),highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),postureReminder:\(posture ? "true" : "false"),mode:\"\(mode)\",isTest:\(isTest ? "true" : "false"),resumed:\(resumed ? "true" : "false")});"
+        let themesJSON = chessThemesJSON()
+        let elo = settings.chessEloRange ?? "any"
+        let js = "window.__onPopupShow && window.__onPopupShow({turnStartedAt:\(turnStart),highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),postureReminder:\(posture ? "true" : "false"),mode:\"\(mode)\",chessThemes:\(themesJSON),chessEloRange:\"\(elo)\",isTest:\(isTest ? "true" : "false"),resumed:\(resumed ? "true" : "false")});"
         webView.evaluateJavaScript(js, completionHandler: nil)
         refreshMenuUI()
     }
@@ -773,16 +820,49 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         let sound = settings.soundEnabled ?? true
         let posture = settings.postureReminder ?? true
         let mode = settings.activeMode ?? "dino"
-        let js = "window.__applySettings && window.__applySettings({highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),postureReminder:\(posture ? "true" : "false"),mode:\"\(mode)\"});"
+        let themesJSON = chessThemesJSON()
+        let elo = settings.chessEloRange ?? "any"
+        let js = "window.__applySettings && window.__applySettings({highScore:\(hs),soundEnabled:\(sound ? "true" : "false"),postureReminder:\(posture ? "true" : "false"),mode:\"\(mode)\",chessThemes:\(themesJSON),chessEloRange:\"\(elo)\"});"
         webView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    // MARK: - Chess.com Background Puzzle Queue
+    // MARK: - Themed & ELO-Filtered Chess Puzzle Queue
+
+    func activeChessThemes() -> [String] {
+        let t = (settings.chessThemes ?? []).filter { !$0.isEmpty }
+        return t.isEmpty ? ["backRankMate", "fork"] : t
+    }
+
+    func chessThemesJSON() -> String {
+        let t = activeChessThemes()
+        if let data = try? JSONEncoder().encode(t),
+           let s = String(data: data, encoding: .utf8) {
+            return s
+        }
+        return "[\"backRankMate\",\"fork\"]"
+    }
+
+    func humanTitleForTheme(_ theme: String) -> String {
+        switch theme {
+        case "backRankMate": return "Back Rank Mate"
+        case "fork": return "Fork"
+        case "pin": return "Pin"
+        case "skewer": return "Skewer"
+        case "mateIn1": return "Mate in 1"
+        case "mateIn2": return "Mate in 2"
+        default: return "Tactical Puzzle"
+        }
+    }
 
     func loadChessQueue() {
         if let data = try? Data(contentsOf: chessQueueURL),
            let decoded = try? JSONDecoder().decode(ChessQueueStore.self, from: data) {
             chessStore = decoded
+            let beforeCount = chessStore.queue.count
+            chessStore.queue.removeAll { !puzzleMatchesFilter($0) }
+            if chessStore.queue.count != beforeCount {
+                saveChessQueue()
+            }
         }
     }
 
@@ -800,7 +880,6 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
 
     func countPlayerMoves(inPgn pgn: String) -> Int {
-        // Strip headers [..], comments {..}, variations (..), move numbers, results
         var s = pgn.replacingOccurrences(of: "\\[[^\\]]*\\]", with: " ", options: .regularExpression)
         s = s.replacingOccurrences(of: "\\{[^}]*\\}", with: " ", options: .regularExpression)
         for _ in 0..<4 {
@@ -816,12 +895,44 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         return (tokens.count + 1) / 2
     }
 
-    func puzzleMatchesFilter(_ item: ChessPuzzleItem) -> Bool {
-        let maxMoves = settings.chessMaxMoves ?? 0
-        if maxMoves > 0, let pgn = item.pgn {
-            let moves = countPlayerMoves(inPgn: pgn)
-            if moves == 0 || moves > maxMoves { return false }
+    func parseEloRange() -> (Int, Int)? {
+        let raw = (settings.chessEloRange ?? "any").trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.isEmpty || raw == "any" { return nil }
+        let parts = raw.split(separator: "-")
+        if parts.count == 2, let lo = Int(parts[0]), let hi = Int(parts[1]) {
+            return (lo, hi)
         }
+        return nil
+    }
+
+    func puzzleMatchesFilter(_ item: ChessPuzzleItem) -> Bool {
+        let selected = activeChessThemes()
+        let isChessCom = (item.source == "Chess.com") || ((item.url ?? "").contains("chess.com"))
+
+        if isChessCom {
+            if !selected.contains("chesscom") { return false }
+        } else {
+            let itemThemes = item.themes ?? []
+            let hasMatch = itemThemes.contains { selected.contains($0) }
+            if !hasMatch { return false }
+        }
+
+        if let (lo, hi) = parseEloRange(), let rating = item.rating, rating > 0 {
+            if rating < lo || rating > hi { return false }
+        }
+
+        let maxMoves = settings.chessMaxMoves ?? 0
+        if maxMoves > 0 {
+            if let uci = item.uciMoves {
+                let toks = uci.split(whereSeparator: { $0.isWhitespace })
+                let playerMoves = max(0, toks.count - 1 + 1) / 2
+                if playerMoves == 0 || playerMoves > maxMoves { return false }
+            } else if let pgn = item.pgn {
+                let moves = countPlayerMoves(inPgn: pgn)
+                if moves == 0 || moves > maxMoves { return false }
+            }
+        }
+
         let kw = (settings.chessTitleFilter ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if !kw.isEmpty {
             let title = (item.title ?? "").lowercased()
@@ -831,12 +942,100 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
     }
 
     func prefetchChessPuzzleIfNeeded() {
-        if chessFetchInFlight || chessStore.queue.count >= 12 { return }
+        if chessFetchInFlight || chessStore.queue.count >= 16 { return }
+        let themes = activeChessThemes()
+        let theme = themes[chessThemeCursor % themes.count]
+        chessThemeCursor += 1
+
+        if theme == "chesscom" {
+            fetchChessComPuzzle()
+        } else {
+            let randomOffset = Int.random(in: 0..<2500)
+            fetchLichessTheme(theme: theme, offset: randomOffset, allowFallbackOffset: true)
+        }
+    }
+
+    func fetchLichessTheme(theme: String, offset: Int, allowFallbackOffset: Bool) {
+        let encoded = theme.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? theme
+        let urlStr = "https://datasets-server.huggingface.co/search?dataset=Lichess/chess-puzzles&config=default&split=train&query=\(encoded)&offset=\(offset)&length=80"
+        guard let url = URL(string: urlStr) else { return }
+
+        chessFetchInFlight = true
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
+        req.setValue("AntigravityDino/1.3 (https://github.com/Shrey-55/antigravity-dino)", forHTTPHeaderField: "User-Agent")
+
+        URLSession.shared.dataTask(with: req) { [weak self] data, response, _ in
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.chessFetchInFlight = false
+
+                guard let data = data,
+                      let http = response as? HTTPURLResponse, http.statusCode == 200,
+                      let decoded = try? JSONDecoder().decode(HFSearchResponse.self, from: data),
+                      let rows = decoded.rows, !rows.isEmpty else {
+                    if allowFallbackOffset && offset > 0 {
+                        self.fetchLichessTheme(theme: theme, offset: 0, allowFallbackOffset: false)
+                    }
+                    return
+                }
+
+                var added = 0
+                let shuffled = rows.shuffled()
+                for wrapper in shuffled {
+                    if self.chessStore.queue.count >= 16 || added >= 8 { break }
+                    guard let r = wrapper.row,
+                          let pid = r.PuzzleId, !pid.isEmpty,
+                          let fen = r.FEN, !fen.isEmpty,
+                          let moves = r.Moves, !moves.isEmpty else { continue }
+
+                    let puzzleURL = "https://lichess.org/training/\(pid)"
+                    if self.chessStore.seen.contains(puzzleURL) || self.chessStore.queue.contains(where: { ($0.url ?? $0.fen) == puzzleURL }) {
+                        continue
+                    }
+
+                    let item = ChessPuzzleItem(
+                        title: self.humanTitleForTheme(theme),
+                        url: puzzleURL,
+                        fen: fen,
+                        pgn: nil,
+                        uciMoves: moves,
+                        rating: r.Rating,
+                        themes: r.Themes ?? [theme],
+                        source: "Lichess"
+                    )
+                    if !self.puzzleMatchesFilter(item) { continue }
+                    self.chessStore.queue.append(item)
+                    added += 1
+                }
+
+                if added == 0 && allowFallbackOffset && offset > 0 {
+                    self.fetchLichessTheme(theme: theme, offset: 0, allowFallbackOffset: false)
+                    return
+                }
+
+                if added > 0 {
+                    self.chessStore.queue.shuffle()
+                    self.saveChessQueue()
+                    self.pushChessQueueToJS()
+                }
+
+                // Immediately pull the next selected theme so mixed filters (e.g. Back Rank + Fork)
+                // populate both themes right away without waiting 6.5s
+                if self.chessStore.queue.count < 12 && self.activeChessThemes().count > 1 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                        self?.prefetchChessPuzzleIfNeeded()
+                    }
+                }
+            }
+        }.resume()
+    }
+
+    func fetchChessComPuzzle() {
         guard let url = URL(string: "https://api.chess.com/pub/puzzle/random") else { return }
 
         chessFetchInFlight = true
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-        req.setValue("AntigravityDino/1.2 (https://github.com/Shrey-55/antigravity-dino)", forHTTPHeaderField: "User-Agent")
+        req.setValue("AntigravityDino/1.3 (https://github.com/Shrey-55/antigravity-dino)", forHTTPHeaderField: "User-Agent")
 
         URLSession.shared.dataTask(with: req) { [weak self] data, response, _ in
             DispatchQueue.main.async {
@@ -844,9 +1043,12 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
                 self.chessFetchInFlight = false
                 guard let data = data,
                       let http = response as? HTTPURLResponse, http.statusCode == 200,
-                      let item = try? JSONDecoder().decode(ChessPuzzleItem.self, from: data),
+                      var item = try? JSONDecoder().decode(ChessPuzzleItem.self, from: data),
                       let fen = item.fen, !fen.isEmpty,
                       let pgn = item.pgn, !pgn.isEmpty else { return }
+
+                item.source = "Chess.com"
+                item.themes = ["chesscom"]
 
                 let key = item.url ?? fen
                 if self.chessStore.seen.contains(key) || self.chessStore.queue.contains(where: { ($0.url ?? $0.fen) == key }) {
@@ -871,12 +1073,13 @@ class DinoPopupApp: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKN
         saveChessQueue()
     }
 
-    func pushChessQueueToJS() {
+    func pushChessQueueToJS(replace: Bool = false) {
         guard webViewLoaded else { return }
         let filtered = chessStore.queue.filter { puzzleMatchesFilter($0) }
-        guard !filtered.isEmpty, let data = try? JSONEncoder().encode(filtered),
+        if !replace && filtered.isEmpty { return }
+        guard let data = try? JSONEncoder().encode(filtered),
               let json = String(data: data, encoding: .utf8) else { return }
-        webView.evaluateJavaScript("window.__enqueueChessPuzzles && window.__enqueueChessPuzzles(\(json));", completionHandler: nil)
+        webView.evaluateJavaScript("window.__enqueueChessPuzzles && window.__enqueueChessPuzzles(\(json), \(replace ? "true" : "false"));", completionHandler: nil)
     }
 }
 

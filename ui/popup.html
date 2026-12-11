@@ -503,6 +503,7 @@
   .ch-sq.dark  .ch-coord-rank, .ch-sq.dark  .ch-coord-file { color: #ebecd0; }
 
   .ch-side {
+    position: relative;
     flex: 1;
     height: 304px;
     display: flex;
@@ -511,6 +512,94 @@
     min-width: 0;
   }
   .ch-top { display: flex; flex-direction: column; gap: 7px; }
+  .ch-turn-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .ch-filter-btn {
+    color: var(--muted);
+    font-size: 13px;
+    flex-shrink: 0;
+  }
+  .ch-filter-btn:hover { color: var(--fg); }
+  .ch-drawer {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    z-index: 8;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.34);
+  }
+  .ch-drawer.open { display: flex; }
+  .ch-drawer-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--fg);
+  }
+  .ch-theme-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    align-content: flex-start;
+    flex: 1;
+  }
+  .ch-chip {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--muted);
+    border-radius: 999px;
+    padding: 4px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.1s ease, border-color 0.1s ease, color 0.1s ease;
+  }
+  .ch-chip:hover { background: var(--surface-hover); color: var(--fg); }
+  .ch-chip.on {
+    background: rgba(34, 197, 94, 0.16);
+    border-color: rgba(34, 197, 94, 0.55);
+    color: var(--fg);
+  }
+  .ch-elo-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .ch-elo-row select {
+    flex: 1;
+    background: var(--surface);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 6px;
+    font-size: 11.5px;
+    font-family: inherit;
+    outline: none;
+    cursor: pointer;
+  }
+  .ch-apply-btn {
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 12px;
+    background: rgba(34, 197, 94, 0.18);
+    border-color: rgba(34, 197, 94, 0.45);
+  }
+  .ch-apply-btn:hover { background: rgba(34, 197, 94, 0.28); }
   .ch-turn {
     display: inline-flex;
     align-items: center;
@@ -596,7 +685,7 @@
 
       <div class="mode-bar" title="Press Tab to cycle modes">
         <button class="mode-btn active" data-mode="dino" title="Dino Runner (Tab)">🦖</button>
-        <button class="mode-btn" data-mode="chess" title="Chess.com Puzzles">♟️</button>
+        <button class="mode-btn" data-mode="chess" title="Chess Puzzles">♟️</button>
         <button class="mode-btn" data-mode="stroop" title="Color Clash — Stroop Reflex">🎨</button>
         <button class="mode-btn" data-mode="math" title="Quick Math / Dev Sprint">🔢</button>
         <button class="mode-btn" data-mode="fidget" title="Clicky Grid — Bubble Wrap">🫧</button>
